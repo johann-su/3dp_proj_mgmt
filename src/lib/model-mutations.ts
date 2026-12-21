@@ -14,6 +14,7 @@ import {
   modelTags,
   modelVersions,
   type FileKind,
+  type ModelVersionReason,
 } from "@/db/schema";
 import { canActAsOwner } from "@/lib/roles";
 import { otherCategoryId } from "@/lib/categories";
@@ -332,9 +333,11 @@ export async function createModelRecord(
   return { modelId };
 }
 
+// `reason` labels the version in the model's History: "edit" for the editor and the API, "app" when an app saved a file through saveFileToModel.
 export async function updateModelRecord(
   actor: Actor,
   input: UpdateModelInput,
+  reason: ModelVersionReason = "edit",
 ): Promise<SaveOutcome> {
   const title = input.title.trim();
   if (!title) return invalid("Title is required");
@@ -505,7 +508,7 @@ export async function updateModelRecord(
     );
 
     // Snapshot the post-edit state. Removed files keep their S3 objects — earlier versions still reference the keys, so they stay revertable. Only generated variants (never referenced by snapshots) lose their bytes when their .scad source is removed, plus whatever version pruning orphaned.
-    const pruned = await recordVersion(tx, model.id, actor.id, "edit");
+    const pruned = await recordVersion(tx, model.id, actor.id, reason);
     const variantKeys = removed
       .filter((f) => f.generatedFromId !== null)
       .map((f) => f.s3Key);
@@ -535,6 +538,83 @@ export async function updateModelRecord(
   revalidatePath("/");
   revalidatePath(`/models/${model.id}`);
   return { modelId: model.id };
+}
+
+export type SaveFileInput = {
+  modelId: string;
+  // A staged upload (stageStream), like the editor's new files.
+  file: UploadedFile;
+  // Swap this file out: the new file takes its slot in the file list and the old one leaves the live list, staying revertable from the History like any removed file. It must be a model file of this model, and not a generated variant (those are excluded from snapshots, so replacing one would lose it for good).
+  replaceFileId?: string | null;
+};
+
+// Saves one file onto an existing model as a new version: the write behind an app's save-back (POST /api/apps/return/<grant>). It is an ordinary edit, run through updateModelRecord with every other field passed through as it is, so versioning, slicing, duplicate flagging and revalidation behave exactly as in the editor. Only the History label differs. Open to any signed-in user like any edit; the caller decides who the actor is (the member who launched the app).
+// Replacing a .scad drops the variants generated from it, as removing it in the editor does.
+export async function saveFileToModel(
+  actor: Actor,
+  input: SaveFileInput,
+  reason: ModelVersionReason = "app",
+): Promise<{ modelId: string; fileId: string } | MutationError> {
+  const model = await db.query.models.findFirst({
+    where: eq(models.id, input.modelId),
+    with: {
+      files: true,
+      modelTags: { with: { tag: { columns: { name: true } } } },
+      bomItems: { orderBy: (b, { asc }) => asc(b.position) },
+    },
+  });
+  if (!model || model.deletedAt) return notFound();
+
+  let modelFileOrder: FileOrderRef[] | undefined;
+  if (input.replaceFileId) {
+    const target = model.files.find((f) => f.id === input.replaceFileId);
+    if (!target || target.kind !== "model" || target.generatedFromId !== null) {
+      return notFound("The file to replace is no longer on this model");
+    }
+    if (input.file.kind !== "model") {
+      return invalid("Only a model file can replace a model file");
+    }
+    modelFileOrder = model.files
+      .filter((f) => f.kind === "model")
+      .sort((a, b) => a.position - b.position)
+      .map((f) => (f.id === target.id ? { newIndex: 0 } : { existingId: f.id }));
+  }
+
+  const outcome = await updateModelRecord(
+    actor,
+    {
+      modelId: model.id,
+      title: model.title,
+      description: model.description,
+      categoryId: model.categoryId,
+      tags: model.modelTags.map((mt) => mt.tag.name),
+      bom: model.bomItems.map((item) => ({
+        name: item.name,
+        quantity: item.quantity,
+        link: item.link,
+        imageUrl: item.imageUrl,
+        section: item.section,
+      })),
+      videos: model.videos,
+      newFiles: [input.file],
+      removedFileIds: input.replaceFileId ? [input.replaceFileId] : [],
+      modelFileOrder,
+      // Nobody is there to answer the duplicate prompt, so, as with an import, a match is recorded for the moderators' worklist instead of blocking the save.
+      confirmDuplicate: true,
+    },
+    reason,
+  );
+  if ("error" in outcome) return outcome;
+  if ("duplicates" in outcome) return invalid("The file matches another model");
+
+  // The staged key is a fresh UUID path, so it names exactly the row just inserted.
+  const [saved] = await db
+    .select({ id: modelFiles.id })
+    .from(modelFiles)
+    .where(and(eq(modelFiles.modelId, model.id), eq(modelFiles.s3Key, input.file.key)))
+    .limit(1);
+  if (!saved) return notFound("The saved file is missing");
+  return { modelId: model.id, fileId: saved.id };
 }
 
 // Moves the model to the trash (soft delete). Nothing is destroyed: the rows, version history and S3 objects stay, the model just disappears from every listing. The owner can restore it from /models/trash for TRASH_RETENTION_DAYS; after that the lazy sweep purges it for real.

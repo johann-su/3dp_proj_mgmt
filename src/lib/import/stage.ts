@@ -5,17 +5,12 @@ import { normalizeThreeMf } from "@/lib/threemf-normalize";
 import {
   fileExtension,
   IMAGE_EXTENSIONS,
+  MAX_FILE_BYTES,
   PDF_EXTENSIONS,
   VIDEO_EXTENSIONS,
 } from "@/lib/file-kind";
 import { extractScadFiles } from "./scad-archive";
 import { IMPORT_USER_AGENT, type ImportedProject, type RemoteAsset } from "./types";
-
-const MAX_MODEL_BYTES = 1024 * 1024 * 1024; // 1 GB
-const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
-const MAX_PDF_BYTES = 100 * 1024 * 1024;
-// Gallery videos (MakerWorld's design_video). Generous next to an image but far below a model file: these are short clips of a print, and the whole file is served to a <video> element on the model page.
-const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
 
 const CONTENT_TYPES: Record<string, string> = {
   ".png": "image/png",
@@ -61,13 +56,6 @@ async function stageScadDownload(
   return staged;
 }
 
-const MAX_BYTES: Record<RemoteAsset["kind"], number> = {
-  model: MAX_MODEL_BYTES,
-  image: MAX_IMAGE_BYTES,
-  pdf: MAX_PDF_BYTES,
-  video: MAX_VIDEO_BYTES,
-};
-
 export type StagedImportFile = {
   key: string;
   filename: string;
@@ -101,7 +89,7 @@ export async function stageImportedAssets(
         warnings.push(`Download failed for ${asset.filename} (${res.status})`);
         continue;
       }
-      const maxBytes = MAX_BYTES[asset.kind];
+      const maxBytes = MAX_FILE_BYTES[asset.kind];
       const contentLength = Number(res.headers.get("content-length") ?? 0);
       if (contentLength > maxBytes) {
         warnings.push(`${asset.filename} is too large, skipped`);

@@ -8,6 +8,14 @@ export const PDF_EXTENSIONS = [".pdf"];
 // Gallery videos (a print in motion, an assembly clip). Deliberately only the three containers every target browser plays natively — the file is served straight to a <video> element, and there is no transcoding step to rescue a format the browser refuses. .mov is here because phone cameras produce it; its H.264 payload plays in Safari and Chrome, though not Firefox.
 export const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov"];
 
+// Largest file of each kind the server accepts from a remote source: a platform import (src/lib/import/stage.ts) or an app saving its result back (/api/apps/return). Videos are generous next to an image but far below a model file: they are short clips of a print, served whole to a <video> element on the model page.
+export const MAX_FILE_BYTES: Record<"model" | "image" | "pdf" | "video", number> = {
+  model: 1024 * 1024 * 1024, // 1 GB
+  image: 30 * 1024 * 1024,
+  pdf: 100 * 1024 * 1024,
+  video: 200 * 1024 * 1024,
+};
+
 // Kinds that share the model's one gallery sequence (see GALLERY_KINDS): a video dragged between two photos keeps that slot, so they cannot be ordered independently of each other.
 export const GALLERY_KINDS: ("image" | "video")[] = ["image", "video"];
 

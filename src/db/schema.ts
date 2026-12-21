@@ -463,7 +463,9 @@ export type ModelVersionReason =
   | "edit"
   | "onshape-sync"
   | "source-sync"
-  | "revert";
+  | "revert"
+  // A registered app saved a file onto the model through its return URL (see the apps table).
+  | "app";
 
 // One file as recorded in a snapshot, in display order. Everything needed to re-insert the model_files row on revert; the bytes stay at s3Key.
 export type VersionFileSnapshot = {
@@ -697,6 +699,24 @@ export const importJobs = pgTable("import_jobs", {
   warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   // Doubles as the heartbeat: a "running" job whose updatedAt is stale was killed by a server restart and gets marked failed on the next poll.
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// --- Apps (open with / save back) ---
+//
+// External web tools an admin registered under Settings → Apps. Members get "Open in <name>" on matching model files, and the app receives the file through a short-lived tokened URL. When the template hands out {returnUrl}, the app can also save files back onto the model. The template's rules and placeholders are in src/lib/apps/template.ts. See docs/architecture/apps.md.
+export const apps = pgTable("apps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  urlTemplate: text("url_template").notNull(),
+  // The template's web origin, derived on save (checkUrlTemplate) and never edited on its own. The tokened file route and the save-back route grant CORS to exactly the origins of enabled apps.
+  origin: text("origin").notNull(),
+  // Lowercase model-file extensions with their dot (".3mf"): which files offer this app.
+  extensions: text("extensions").array().notNull(),
+  // Disabling hides the app from the menus and immediately voids the save-back grants it holds (the return route re-checks on every request).
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 

@@ -1,0 +1,47 @@
+import { redirect } from "next/navigation";
+import { asc } from "drizzle-orm";
+import { db } from "@/db";
+import { apps } from "@/db/schema";
+import { getSession, signInRedirect } from "@/lib/auth";
+import { isAdmin } from "@/lib/roles";
+import { checkUrlTemplate } from "@/lib/apps/template";
+import { AppsSettings } from "./apps-settings";
+
+export const dynamic = "force-dynamic";
+
+// Admin-only: the external web tools members can open model files in (and, if allowed, save results back from). See docs/architecture/apps.md.
+export default async function AppsSettingsPage() {
+  const session = await getSession();
+  if (!session) redirect(await signInRedirect());
+  if (!isAdmin(session.user.role)) redirect("/settings");
+
+  const rows = await db.query.apps.findMany({ orderBy: asc(apps.name) });
+
+  return (
+    <div className="max-w-2xl">
+      <h1 className="text-lg font-semibold mb-1">Apps</h1>
+      <p className="text-sm text-muted-foreground mb-6">
+        Web tools that members can open a model file in, from the file&apos;s
+        download menu. The app gets the file through a link that works for 10
+        minutes. If its URL includes <code>{"{returnUrl}"}</code>, it can also
+        save files back onto that model, as the member who opened it, for up
+        to 12 hours. Each save is a new version in the model&apos;s history.
+        Only add apps you trust with your catalog&apos;s files.
+      </p>
+      <AppsSettings
+        apps={rows.map((app) => {
+          const template = checkUrlTemplate(app.urlTemplate);
+          return {
+            id: app.id,
+            name: app.name,
+            urlTemplate: app.urlTemplate,
+            origin: app.origin,
+            extensions: app.extensions,
+            enabled: app.enabled,
+            savesBack: template.ok && template.savesBack,
+          };
+        })}
+      />
+    </div>
+  );
+}
