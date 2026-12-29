@@ -7,6 +7,7 @@ import { isAdmin } from "@/lib/roles";
 import { isVerifiedRef, parseStoredManifest, verifiedApp } from "@/lib/apps/verified";
 import { verifiedUpdate } from "@/lib/apps/verified/load";
 import { grantedPermissions } from "@/lib/apps/permissions";
+import { appNetwork, appReachability } from "@/lib/apps/reachability";
 import { AppDetail, type AppDetailView } from "./app-detail";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +60,9 @@ export default async function AppSettingsPage({ params }: { params: Promise<{ id
     docs: manifest?.docs ?? null,
     deploy: manifest?.deploy ?? null,
     update: await verifiedUpdate(app),
+    // Not awaited, so they stream in. Checked fresh here, because this is where an admin reloads after fixing a deployment.
+    reachability: appReachability(app, { fresh: true }),
+    network: appNetwork(app),
     addedBy: addedBy?.name ?? null,
     createdAt: app.createdAt.toISOString(),
     updatedAt: app.updatedAt.toISOString(),
