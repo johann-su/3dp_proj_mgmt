@@ -17,7 +17,7 @@ const UNIT_TO_MM: Record<string, number> = {
 };
 
 // Where to put the XY center of the build: middle of a 256 mm plate — dead center for Bambu-size beds and still well inside smaller ones. The estimate slicer's virtual bed is far larger, so the exact value only affects how the file looks when opened in a desktop slicer.
-const TARGET_CENTER_MM = 128;
+export const TARGET_CENTER_MM = 128;
 
 // A 3MF transform is 12 numbers (4×3 row-major); rows 0–2 are the linear part and row 3 (indices 9–11) is the translation. Points are row vectors: p' = p·M + t.
 type Mat = number[];

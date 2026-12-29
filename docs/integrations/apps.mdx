@@ -107,7 +107,7 @@ Any address works, public or on your local network. Two apps by other maintainer
 | [ScanRuler](https://github.com/CNCKitchen/scanruler): measure scans, repair meshes, reverse engineer to STEP | `https://scanruler.com/` | `https://scanruler.com/?open={fileUrl}` | `.3mf, .step, .stp` |
 | [TrailPrint3D](https://trailprint3d.com): terrain models from a GPX track or a map area | `https://app.trailprint3d.com/` | (none) | |
 
-For a copy you host yourself, use its address instead. Neither saves back: add what you export, as a file or with **New model** (TrailPrint3D: export **3MF**, since the catalog doesn't store STL).
+For a copy you host yourself, use its address instead. Neither saves back: add what you export, as a file or with **New model**. An exported `.stl` works too: it is [converted to `.3mf`](/features/models#stl-files) when you add it.
 
 ### URL placeholders
 
@@ -210,14 +210,16 @@ The response allows cross-origin reads from your app's origin, which is the orig
   "file": { "id": "…", "filename": "clip.scad" },
   "modes": ["add", "replace"],
   "expiresAt": "2026-12-30T00:25:05.000Z",
-  "accepts": { "model": [".3mf", ".step", ".stp", ".scad"], "image": [".png", "…"], "pdf": [".pdf"], "video": [".mp4", "…"] },
-  "maxBytes": { "model": 1073741824, "image": 31457280, "pdf": 104857600, "video": 209715200 }
+  "accepts": { "model": [".3mf", ".step", ".stp", ".scad", ".stl"], "image": [".png", "…"], "pdf": [".pdf"], "video": [".mp4", "…"] },
+  "maxBytes": { "model": 1073741824, "image": 31457280, "pdf": 104857600, "video": 209715200 },
+  "maxStlBytes": 268435456
 }
 ```
 
 - `model` is `null` when the app was started from the Apps page and hasn't saved yet.
 - `file` is what a replace would swap out, or `null`.
 - `modes` lists the modes a save accepts right now.
+- An **`.stl`** is accepted as a model file and stored as the `.3mf` it is [converted to](/features/models#stl-files), so an app that only exports STL can save back. Its limit is `maxStlBytes`, and the response's `file.filename` is the stored `.3mf` name.
 
 `POST {returnUrl}?filename=<name>&mode=<mode>` with the file's bytes as the request body saves it:
 
@@ -247,11 +249,11 @@ Errors are JSON `{ "version": 1, "error": "…", "code": "…" }`, readable from
 
 | Status | Meaning |
 |---|---|
-| `400` | Missing or unsupported `filename`, bad `mode`, empty body, or `new`/`replace` with a file that isn't a model file |
+| `400` | Missing or unsupported `filename`, bad `mode`, empty body, `new`/`replace` with a file that isn't a model file, or an `.stl` that can't be read |
 | `401` | The `returnUrl` is invalid or expired, or the member's account is gone. Open the app from the catalog again |
 | `403` | An admin disabled the app or turned saving off, or this save needs a permission that wasn't approved (for example `save-versions` to change a model that existed before) |
 | `404` | The model was deleted or moved to the trash |
 | `409` | Nothing to save into yet (use `mode=new`), nothing left to replace, or this launch already created a model (the response carries `model` and a `returnUrl` to continue with) |
-| `413` | The file is larger than the limit for its kind (`maxBytes`) |
+| `413` | The file is larger than the limit for its kind (`maxBytes`, or `maxStlBytes` for an `.stl`) |
 
 If you test against `http://localhost:…`, register that exact origin as the app's URL. Cross-origin access is matched on scheme, host and port.

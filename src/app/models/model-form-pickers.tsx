@@ -24,6 +24,7 @@ import type { UploadedFile } from "@/app/models/actions";
 import {
   MEDIA_ACCEPT,
   isQueuedForSlicing,
+  isSliceable,
   isLinkedVideo,
   isVideoFile,
   mediaFiles,
@@ -355,7 +356,7 @@ function ModelFileRow({
   const [editing, setEditing] = useState(false);
   const [draftBase, setDraftBase] = useState("");
   const [base, ext] = splitExtension(entry.filename);
-  const sliceable = ext.toLowerCase() === ".3mf";
+  const sliceable = isSliceable(entry);
   // Already being sliced from an earlier save — nothing left to queue or undo.
   const alreadyPending = entry.type === "existing" && entry.sliceStatus === "pending";
 
@@ -583,8 +584,9 @@ export function ModelFilePicker({
       >
         <FileBox className="size-6" />
         Click or drop files anywhere on the page to add .3mf files (title,
-        description, images and printer are imported automatically) or
-        parametric .scad files. Drag rows to reorder.
+        description, images and printer are imported automatically), .stl
+        files (saved as .3mf) or parametric .scad files. Drag rows to
+        reorder.
       </button>
       {/* This picker is the wizard's whole first step, so a drop anywhere on the page has one obvious destination. */}
       <FileDropOverlay

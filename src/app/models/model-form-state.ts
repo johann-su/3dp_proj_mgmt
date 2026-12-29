@@ -10,7 +10,8 @@ import {
   type YouTubeVideo,
 } from "@/lib/video";
 
-export const MODEL_ACCEPT = ".3mf,.scad";
+// .stl is converted to a .3mf when it is uploaded (/api/upload → stageIncoming), so it never reaches the catalog as an STL.
+export const MODEL_ACCEPT = ".3mf,.stl,.scad";
 export const IMAGE_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif";
 export const VIDEO_ACCEPT = ".mp4,.webm,.mov";
 // One picker takes both: photos and videos are the same gallery (see MediaFileEntry), so they are chosen through the same file input.
@@ -324,9 +325,10 @@ export function formIsDirty(
 //
 // Every .3mf row carries a toggle for handing the file to the slicer when the form is saved. The two sides of the form want opposite defaults, so the state is stored as *overrides* of the default rather than a plain list: that keeps the map empty for an untouched form (so it doesn't read as dirty) and lets a toggle-and-toggle-back leave no trace.
 
-// Only .3mf files carry the geometry and embedded settings the slicer reads — mirrors sliceEligible in @/lib/slicer, which a client component can't import (it pulls in the DB and storage backends).
-function isSliceable(entry: ModelFileEntry): boolean {
-  return entry.filename.toLowerCase().endsWith(".3mf");
+// Only .3mf files carry the geometry and embedded settings the slicer reads — mirrors sliceEligible in @/lib/slicer, which a client component can't import (it pulls in the DB and storage backends). An .stl counts: the upload converts it to a .3mf, which is then sliced like any other.
+export function isSliceable(entry: Pick<ModelFileEntry, "filename">): boolean {
+  const name = entry.filename.toLowerCase();
+  return name.endsWith(".3mf") || name.endsWith(".stl");
 }
 
 // A file being added is sliced by default (that's what an upload does anyway); one already on the model is not — its estimates exist, so re-slicing is the opt-in that backfills newly parsed fields or retries a failure.
