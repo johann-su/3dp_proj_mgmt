@@ -41,8 +41,22 @@ test("a pasted app address is looked up next to the app, then in .well-known", (
     "https://scad.example.com/print-vault-app.json",
     "https://scad.example.com/.well-known/print-vault-app.json",
   ]);
-  // A .json address is the manifest itself.
+  // A .json address is the manifest itself, whatever it's called and wherever it is hosted.
   assert.deepEqual(manifestCandidates("https://a.example/apps/scad.json"), ["https://a.example/apps/scad.json"]);
+  // A forge's file page is HTML; its raw twin is the file. Self-hosted GitLab and Gitea/Forgejo keep their host.
+  assert.deepEqual(manifestCandidates("https://github.com/you/scad/blob/main/dist/manifest.json"), [
+    "https://raw.githubusercontent.com/you/scad/main/dist/manifest.json",
+  ]);
+  assert.deepEqual(manifestCandidates("https://git.example.org/group/sub/scad/-/blob/v2/manifest.json"), [
+    "https://git.example.org/group/sub/scad/-/raw/v2/manifest.json",
+  ]);
+  assert.deepEqual(manifestCandidates("https://codeberg.org/you/scad/src/branch/main/manifest.json"), [
+    "https://codeberg.org/you/scad/raw/branch/main/manifest.json",
+  ]);
+  // Already-raw links are left alone.
+  assert.deepEqual(manifestCandidates("https://gitlab.com/you/scad/-/raw/main/manifest.json"), [
+    "https://gitlab.com/you/scad/-/raw/main/manifest.json",
+  ]);
   assert.equal(manifestCandidates("ftp://a.example/"), null);
   assert.equal(manifestCandidates("https://user:pw@a.example/"), null);
 });
@@ -61,9 +75,25 @@ test("URLs resolve against the manifest's own address, placeholders intact", () 
   assert.equal(m.license, "AGPL-3.0");
 });
 
-// The manifest's site is its identity: it may not send files, or the save link, anywhere else.
-test("a manifest can't point its URLs at another site", () => {
-  const result = parse({ ...scad, start: { url: "https://evil.example/#save={returnUrl}" } });
+// Like a Jellyfin repository manifest on GitHub: the file is hosted in one place and describes an app on another, and the review must say it wasn't published by the app's site.
+test("a manifest hosted elsewhere points at the app's site and is marked as third-party", () => {
+  const m = parsed(
+    {
+      ...scad,
+      start: { url: "https://scad.example.com/#save={returnUrl}" },
+      open: { url: "https://scad.example.com/#open={fileUrl}&save={returnUrl}", extensions: [".scad"] },
+    },
+    "https://raw.githubusercontent.com/you/scad/main/print-vault-app.json",
+  );
+  assert.equal(m.origin, "https://scad.example.com");
+  assert.equal(m.publishedBySite, false);
+  // Relative URLs stay on the manifest's site, which then is the app's own.
+  assert.equal(parsed(scad).publishedBySite, true);
+});
+
+// One app, one site: its two URLs share the single origin that gets CORS.
+test("a manifest can't split an app across two sites", () => {
+  const result = parse({ ...scad, start: { url: "https://other.example/#save={returnUrl}" } });
   assert.equal(result.ok, false);
 });
 
@@ -125,6 +155,12 @@ test("an update separates what widens access from what doesn't", () => {
   assert.ok(diff.wider.some((line) => line.includes(".step")));
   assert.ok(diff.other.includes("Description changed"));
   assert.ok(diff.other.includes("Open-a-file URL changed"));
+  // Moving to another site sends files and the save link somewhere new.
+  const moved = parsed(
+    { ...scad, start: { url: "https://new.example/#save={returnUrl}" }, open: { url: "https://new.example/#open={fileUrl}&save={returnUrl}", extensions: [".scad", ".3mf"] } },
+    "https://raw.githubusercontent.com/you/scad/main/print-vault-app.json",
+  );
+  assert.ok(diffManifests(before, ["open-files", "create-models"], moved).wider.some((l) => l.includes("new.example")));
   // Nothing changed: nothing to approve.
   assert.deepEqual(diffManifests(before, ["open-files", "create-models"], before), { wider: [], other: [] });
 });

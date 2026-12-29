@@ -32,8 +32,10 @@ function sameSite(from: URL, to: URL): boolean {
   return from.protocol === "http:" && to.protocol === "https:" && from.hostname === to.hostname;
 }
 
-// One candidate URL: its text, "missing" (try the next candidate), or an error to report.
-async function fetchOne(start: string): Promise<{ text: string; url: string } | "missing" | { error: string }> {
+// One candidate URL: its text, "missing" (try the next candidate), "page" (a web page answered), or an error to report.
+async function fetchOne(
+  start: string,
+): Promise<{ text: string; url: string } | "missing" | "page" | { error: string }> {
   let url = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     let res: Response;
@@ -62,7 +64,7 @@ async function fetchOne(start: string): Promise<{ text: string; url: string } | 
     // A web page is not a manifest: sites answer unknown paths with their app shell or a sign-in page (often through a redirect) rather than a 404.
     if (/html/i.test(res.headers.get("content-type") ?? "")) {
       await res.body?.cancel();
-      return "missing";
+      return "page";
     }
     const text = await readCapped(res);
     if (text === null) return { error: `The manifest is larger than ${MAX_MANIFEST_BYTES / 1024} KB` };
@@ -77,7 +79,11 @@ export async function fetchManifest(input: string): Promise<FetchedManifest | { 
   if (!candidates) return { error: "Enter the app's address, starting with https:// or http://" };
   for (const candidate of candidates) {
     const got = await fetchOne(candidate);
-    if (got === "missing") continue;
+    // A manifest address the admin pasted that answers with a page is usually a forge's file view.
+    if (got === "page" && candidates.length === 1) {
+      return { error: `${candidate} is a web page, not a manifest. Use the file's raw link.` };
+    }
+    if (got === "missing" || got === "page") continue;
     if ("error" in got) return got;
     return { url: got.url, text: got.text, digest: createHash("sha256").update(got.text).digest("hex") };
   }

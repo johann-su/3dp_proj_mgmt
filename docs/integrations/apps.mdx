@@ -20,17 +20,45 @@ Go to **Settings → Apps** (admins only; it isn't in the Settings menu for othe
 
 Only add apps you trust with your files: opening a file in an app sends that file to it. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
 
-### Installing from a manifest
+### Apps included with Print Vault
 
-If the app publishes a manifest, paste the app's address under **Install an app** and choose **Look up**. Print Vault reads `print-vault-app.json` from the app's folder, or from `/.well-known/` on its site. You can also paste the manifest's own address. Before anything is stored, you see:
+**Install an app** starts with the apps whose manifests ship with Print Vault, because they are developed alongside it. Their manifests are reviewed by this project's maintainers, so they carry no third-party warning. For now that is one app:
+
+- **ScadDesigner**: design parametric parts in OpenSCAD, from scratch or next to a scan. It is self-hosted (a static site, see its README), so **Review** first asks where you run it. That can be a public address or one on your local network, such as `http://192.168.1.20:8080/`: members' browsers have to reach it, the Print Vault server doesn't. The reviewed manifest is then used with that address. Each deployment is its own install.
+
+A new Print Vault release can update an included manifest; **Check for update** shows the change like any other.
+
+### Third-party apps
+
+Any other manifest is a **third-party** one: paste its URL under **Install an app** and choose **Look up**, as with a Jellyfin plugin repository. It can be hosted anywhere and named anything ending in `.json`:
+- on GitHub, GitLab (including self-hosted instances), Gitea or Forgejo, as a raw link or as the file's page, which is read as its raw file;
+- on the app's own site;
+- on any other host.
+
+You can also paste the app's own address, and Print Vault looks for `print-vault-app.json` in its folder and in `/.well-known/`. The Print Vault server fetches it, at install and at each update check, so it must be able to reach that address (a local-network host is fine if the server can see it). Files that need a login can't be fetched.
+
+**Know the risks before installing one.** A third-party manifest hasn't been reviewed by anyone but you, and the review screen says so:
+- The app receives the files members open in it. Print Vault can't see what it does with them, and the app's site can change after you install it.
+- With `create-models` or `save-versions`, it creates and changes models in the names of the members who use it. Print Vault limits it to the permissions you approve, and every save can be undone in the model's history.
+- A manifest served from the app's own site at least comes from whoever runs the app. One hosted elsewhere, on GitHub for example, could have been written by anyone about any site.
+
+Only install apps whose publisher you trust.
+
+Wherever it comes from, a manifest has to pass the same checks as the included ones. It is refused if it doesn't: an unknown format version, a permission its URLs don't use, a URL that needs a permission it doesn't ask for, two URLs on different sites, a required permission this catalog doesn't offer. The error names the problem.
+
+### Reviewing and updating
+
+Before anything is stored, you see:
 
 - the app's name, the site it runs on, its licence and a link to its source, when it states them;
+- **where the manifest comes from:** included with Print Vault, or third-party with the warning above;
+- a **name** for the app in this catalog, prefilled with the manifest's. Pick your own to tell apps apart; it's kept across updates;
 - what it will be able to do, in plain words. **Required** permissions come with the app. **Optional** ones you can decline, and the app then works without them;
 - the URLs it will use, under **Technical details**.
 
 **Install** stores exactly the version you reviewed. If the manifest changes between the review and the click, the install is refused and you review again.
 
-An installed app doesn't follow changes to its manifest on its own. **Check for update** shows what the current manifest would change. Anything that widens what it may do (a new permission, a new file type) is listed under **Needs your approval**; wording and URL changes on the same site are listed below it. **Update** applies it. The same dialog lets you change the optional permissions later.
+An installed app doesn't follow changes to its manifest on its own. **Check for update** shows what the current manifest would change. Anything that widens what it may do (a new permission, a new file type, or moving to another site) is listed under **Needs your approval**; wording and URL changes on the same site are listed below it. **Update** applies it. The same dialog lets you change the optional permissions later.
 
 ### Permissions
 
@@ -51,10 +79,16 @@ For apps without a manifest, fill in **Add an app manually**:
 - **Open-a-file URL**: behind "Open in *name*" on matching model files. It must contain `{fileUrl}`. Leave it empty if the app doesn't take a file.
 - **Opens**: the model file types that offer the app (`.3mf`, `.step`, `.stp`, `.scad`), when it has an open-a-file URL.
 
-Both URLs must be on the same site. The form shows what the app will be able to do, which follows from the URLs: an open-a-file URL is `open-files`, `{returnUrl}` in it adds `create-models` and `save-versions`, and `{returnUrl}` in the start URL adds `create-models`. **Start from** fills in a preset:
+Both URLs must be on the same site. The form shows what the app will be able to do, which follows from the URLs: an open-a-file URL is `open-files`, `{returnUrl}` in it adds `create-models` and `save-versions`, and `{returnUrl}` in the start URL adds `create-models`. The form is collapsed by default, under the manifest installs.
 
-- **[ScanRuler](https://github.com/CNCKitchen/scanruler)**: measure scans, repair meshes, reverse engineer to STEP. It starts empty or opens a `.3mf`/STEP file. It can't save back, so add what you export as a file or a new model. Point it at your own deployment if you self-host it.
-- **[TrailPrint3D](https://trailprint3d.com)**: turns a GPX track or a map area into a terrain model. It is a start link only. Export **3MF** (the catalog doesn't store STL) and add it with **New model**.
+Any address works, public or on your local network. Two apps by other maintainers that don't publish a manifest yet:
+
+| App | Start URL | Open-a-file URL | Opens |
+|---|---|---|---|
+| [ScanRuler](https://github.com/CNCKitchen/scanruler): measure scans, repair meshes, reverse engineer to STEP | `https://scanruler.com/` | `https://scanruler.com/?open={fileUrl}` | `.3mf, .step, .stp` |
+| [TrailPrint3D](https://trailprint3d.com): terrain models from a GPX track or a map area | `https://app.trailprint3d.com/` | (none) | |
+
+For a copy you host yourself, use its address instead. Neither saves back: add what you export, as a file or with **New model** (TrailPrint3D: export **3MF**, since the catalog doesn't store STL).
 
 ### URL placeholders
 
@@ -91,7 +125,12 @@ let returnUrl = params.get("save");  // your {returnUrl}, when saving is enabled
 
 ### Publishing a manifest
 
-Publish `print-vault-app.json` next to your app's page (or at `/.well-known/print-vault-app.json` on its site), so admins install your app by pasting its address:
+Publish a manifest so admins install your app by pasting one URL. There are two ways:
+
+- **On your app's site**, as `print-vault-app.json` next to its page (or at `/.well-known/print-vault-app.json`), with relative URLs. Admins can then paste your app's address, the review shows the manifest as published by your site, and a self-hosted copy of your app describes itself at whatever address it runs.
+- **Anywhere else**, for example in your GitHub repository, with absolute URLs to where your app runs. Admins paste the file's URL. This suits an app with one public deployment; the review marks the manifest as not published by the app's site.
+
+An app-served example:
 
 ```json
 {
@@ -109,12 +148,13 @@ Publish `print-vault-app.json` next to your app's page (or at `/.well-known/prin
 }
 ```
 
-- **URLs are relative to the manifest**, like a web app manifest's `start_url`, and must stay on its site. With `./` the same file works wherever your app is deployed, so a self-hosted copy describes itself. A manifest that points elsewhere is refused.
+- **URLs resolve against the manifest's address**, like a web app manifest's `start_url`. With `./` the same file works wherever your app is deployed. A manifest hosted elsewhere uses absolute URLs. Either way, `start` and `open` must be on one site, which is the only one that gets your files and the save link.
 - **`start`** (no file; its only placeholder is `{returnUrl}`) and **`open`** (must contain `{fileUrl}`, and lists the `extensions` it opens) are each optional. The [placeholders](#url-placeholders) are the same as in the form.
 - **Permissions must match the URLs.** `open` needs `open-files` as a required permission. `{returnUrl}` in `start` needs `create-models`, and in `open` needs `create-models` or `save-versions`, each required or optional. Declaring a permission no URL uses is refused, so admins never approve something that does nothing.
 - **Optional permissions can be declined.** Your app then gets no `{returnUrl}` for a launch it can't save from, and `modes` in `GET {returnUrl}` lists only what it may do. Read it rather than assuming.
 - **`contract`** names the save-back version your app speaks, and is required when any URL hands out `{returnUrl}`. Unknown fields are ignored, so the format can grow within `manifestVersion` 1.
 - Changing your manifest doesn't change installed copies: admins see the difference under **Check for update** and approve anything that widens access.
+- **To ship your manifest with Print Vault,** open a pull request that adds it to `src/lib/apps/first-party/` and lists it in that folder's `index.ts`. Included manifests use absolute URLs to your app's public site, and a test checks that each one validates.
 
 ### 1. Fetch the file (when opened from a file)
 

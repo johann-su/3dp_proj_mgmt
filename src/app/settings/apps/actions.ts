@@ -17,6 +17,12 @@ import {
   type ParsedManifest,
 } from "@/lib/apps/manifest";
 import { fetchManifest } from "@/lib/apps/manifest-fetch";
+import {
+  isFirstPartyUrl,
+  loadFirstParty,
+  parseStoredManifest,
+  type LoadedManifest,
+} from "@/lib/apps/first-party";
 
 // Settings → Apps. Admin-only, because registering an app sends it the catalog's files and, with {returnUrl}, lets it create and write models. The operator is the reviewer here, the role Printables' staff play for their directory. Apps come in two kinds: installed from a manifest the app publishes (the admin approves its permissions; see src/lib/apps/manifest.ts), or added manually through the form (permissions derived from the URLs). See docs/architecture/apps.md.
 
@@ -129,15 +135,23 @@ export async function deleteApp(id: string): Promise<{ error?: string }> {
 export type ManifestReview = {
   manifest: ParsedManifest;
   digest: string;
+  // The name to prefill: the manifest's on install; on an update, the admin's own name if they gave it one, otherwise the manifest's (which may have changed).
+  suggestedName: string;
   // On an update: what changes against the approved version, the optional permissions approved so far, and whether the file is byte-for-byte the approved one.
   diff?: ManifestDiff;
   approvedOptional?: AppPermission[];
   unchanged?: boolean;
 };
 
-async function loadManifest(
-  url: string,
-): Promise<{ manifest: ParsedManifest; digest: string; raw: Record<string, unknown> } | { error: string }> {
+// The name the app goes by in this catalog. Admins may name an app themselves, as Jellyfin lets them name repositories; empty means the manifest's.
+function displayName(chosen: string | undefined, manifest: ParsedManifest): string | { error: string } {
+  const name = (chosen ?? "").trim() || manifest.name;
+  return name.length > 60 ? { error: "Keep the name under 60 characters" } : name;
+}
+
+// A first-party manifest comes from the bundle; anything else is fetched, from wherever it is hosted, and must pass the same validation.
+async function loadManifest(url: string): Promise<LoadedManifest | { error: string }> {
+  if (isFirstPartyUrl(url)) return loadFirstParty(url);
   const fetched = await fetchManifest(url);
   if ("error" in fetched) return fetched;
   const parsed = parseManifest(fetched.text, fetched.url);
@@ -145,6 +159,7 @@ async function loadManifest(
   return { manifest: parsed.value, digest: fetched.digest, raw: JSON.parse(fetched.text) };
 }
 
+// Reviews a third-party manifest (pasted URL) or, given a first-party id's URL (`first-party:<id>`), one that ships with print-vault.
 export async function previewAppManifest(url: string): Promise<ManifestReview | { error: string }> {
   const admin = await requireAdmin();
   if ("error" in admin) return admin;
@@ -157,13 +172,14 @@ export async function previewAppManifest(url: string): Promise<ManifestReview | 
   if (existing) {
     return { error: `${existing.name} is already installed from this manifest — use Check for update on it` };
   }
-  return { manifest: loaded.manifest, digest: loaded.digest };
+  return { manifest: loaded.manifest, digest: loaded.digest, suggestedName: loaded.manifest.name };
 }
 
 export async function installAppFromManifest(input: {
   manifestUrl: string;
   digest: string;
   optional: string[];
+  name?: string;
 }): Promise<{ error?: string }> {
   const admin = await requireAdmin();
   if ("error" in admin) return admin;
@@ -178,12 +194,14 @@ export async function installAppFromManifest(input: {
     columns: { id: true },
   });
   if (existing) return { error: "This app is already installed" };
+  const name = displayName(input.name, m);
+  if (typeof name !== "string") return name;
 
   const permissions = approvedPermissions(m, input.optional ?? []);
   const [row] = await db
     .insert(apps)
     .values({
-      name: m.name,
+      name,
       description: m.description,
       startUrlTemplate: m.startUrlTemplate,
       urlTemplate: m.urlTemplate,
@@ -205,16 +223,6 @@ export async function installAppFromManifest(input: {
   return {};
 }
 
-// The approved manifest, re-read from the stored copy and parsed against the stored URL, so it compares like-for-like with a fresh fetch.
-function approvedManifest(app: {
-  manifest: Record<string, unknown> | null;
-  manifestUrl: string | null;
-}): ParsedManifest | null {
-  if (!app.manifest || !app.manifestUrl) return null;
-  const parsed = parseManifest(JSON.stringify(app.manifest), app.manifestUrl);
-  return parsed.ok ? parsed.value : null;
-}
-
 export async function checkAppUpdate(id: string): Promise<ManifestReview | { error: string }> {
   const admin = await requireAdmin();
   if ("error" in admin) return admin;
@@ -224,11 +232,14 @@ export async function checkAppUpdate(id: string): Promise<ManifestReview | { err
 
   const loaded = await loadManifest(app.manifestUrl);
   if ("error" in loaded) return loaded;
-  const approved = approvedManifest(app);
+  // The approved copy, parsed the same way as the fresh one so they compare like-for-like.
+  const approved = parseStoredManifest(app.manifest, app.manifestUrl);
   const granted = grantedPermissions(app.permissions);
   return {
     manifest: loaded.manifest,
     digest: loaded.digest,
+    // A name the admin chose survives updates; one that was just the manifest's follows it.
+    suggestedName: approved && app.name !== approved.name ? app.name : loaded.manifest.name,
     unchanged: loaded.digest === app.manifestDigest,
     diff: approved
       ? diffManifests(approved, granted, loaded.manifest)
@@ -242,6 +253,7 @@ export async function applyAppUpdate(input: {
   id: string;
   digest: string;
   optional: string[];
+  name?: string;
 }): Promise<{ error?: string }> {
   const admin = await requireAdmin();
   if ("error" in admin) return admin;
@@ -255,11 +267,13 @@ export async function applyAppUpdate(input: {
     return { error: "The manifest changed since you reviewed it. Check for an update again." };
   }
   const m = loaded.manifest;
+  const name = displayName(input.name, m);
+  if (typeof name !== "string") return name;
   const permissions = approvedPermissions(m, input.optional ?? []);
   await db
     .update(apps)
     .set({
-      name: m.name,
+      name,
       description: m.description,
       startUrlTemplate: m.startUrlTemplate,
       urlTemplate: m.urlTemplate,

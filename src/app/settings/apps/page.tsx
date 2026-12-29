@@ -6,7 +6,13 @@ import { getSession, signInRedirect } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
 import { launchSavesBack } from "@/lib/apps/template";
 import { grantedPermissions } from "@/lib/apps/permissions";
-import { parseManifest } from "@/lib/apps/manifest";
+import {
+  firstPartyIds,
+  firstPartyRef,
+  loadFirstParty,
+  needsAddress,
+  parseStoredManifest,
+} from "@/lib/apps/first-party";
 import { AppsSettings } from "./apps-settings";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +40,25 @@ export default async function AppsSettingsPage() {
         apps you trust with your catalog&apos;s files.
       </p>
       <AppsSettings
+        included={firstPartyIds().flatMap((id) => {
+          // A self-hosted app is loaded at a stand-in address just to read its name and description; the real one is entered at install.
+          const selfHosted = needsAddress(id);
+          const loaded = loadFirstParty(firstPartyRef(id, selfHosted ? "https://example.invalid/" : null));
+          if ("error" in loaded) return [];
+          const ref = firstPartyRef(id, null);
+          return [
+            {
+              url: ref,
+              name: loaded.manifest.name,
+              description: loaded.manifest.description,
+              needsAddress: selfHosted,
+              installed: rows.some((app) => app.manifestUrl === ref || app.manifestUrl?.startsWith(`${ref}@`)),
+            },
+          ];
+        })}
         apps={rows.map((app) => {
           // The approved copy, for its licence and source link.
-          const manifest =
-            app.manifest && app.manifestUrl
-              ? parseManifest(JSON.stringify(app.manifest), app.manifestUrl)
-              : null;
+          const manifest = parseStoredManifest(app.manifest, app.manifestUrl);
           return {
             id: app.id,
             name: app.name,
@@ -53,8 +72,10 @@ export default async function AppsSettingsPage() {
             openSavesBack: launchSavesBack(app, "file"),
             permissions: grantedPermissions(app.permissions),
             manifestUrl: app.manifestUrl,
-            license: manifest?.ok ? manifest.value.license : null,
-            source: manifest?.ok ? manifest.value.source : null,
+            publishedBySite: manifest?.publishedBySite ?? false,
+            firstParty: manifest?.firstParty ?? false,
+            license: manifest?.license ?? null,
+            source: manifest?.source ?? null,
           };
         })}
       />

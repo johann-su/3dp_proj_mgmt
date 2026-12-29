@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   appOpensFile,
-  APP_PRESETS,
   checkAppConfig,
   checkOpenTemplate,
   checkStartTemplate,
@@ -137,10 +136,4 @@ test("parseExtensionList normalizes free-form input to model extensions", () => 
 test("appOpensFile matches on the extension, case-insensitively", () => {
   assert.equal(appOpensFile([".3mf", ".step"], "Part.STEP"), true);
   assert.equal(appOpensFile([".3mf"], "box.scad"), false);
-});
-
-test("every preset passes the checks the settings form applies", () => {
-  for (const preset of APP_PRESETS) {
-    assert.equal(checkAppConfig(preset).ok, true, preset.name);
-  }
 });

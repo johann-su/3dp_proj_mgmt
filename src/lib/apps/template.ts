@@ -218,25 +218,3 @@ export type AppLaunchOption = { id: string; name: string; extensions: string[] }
 export function appOpensFile(extensions: readonly string[], filename: string): boolean {
   return extensions.includes(fileExtension(filename));
 }
-
-// Ready-made entries for the settings form. They fill the form only: an admin still reviews and saves them, because registering an app sends it the catalog's files.
-export const APP_PRESETS: readonly (AppConfigInput & { extensions: string })[] = [
-  {
-    // https://github.com/CNCKitchen/scanruler (AGPL-3.0). It fetches `?open=` with mode "cors" and names the file after the URL's last path segment. It exports by browser download only, so results come back as ordinary uploads: no {returnUrl}.
-    name: "ScanRuler",
-    description:
-      "Measure 3D scans, clean up meshes and reverse engineer them into STEP solids, in the browser. Add what you export as a file or a new model.",
-    startUrl: "https://scanruler.com/",
-    openUrl: "https://scanruler.com/?open={fileUrl}",
-    extensions: ".3mf, .step, .stp",
-  },
-  {
-    // https://trailprint3d.com: GPX tracks or map areas to terrain models. The web app takes no URL parameters and exports by download, so it is a start link only.
-    name: "TrailPrint3D",
-    description:
-      "Turn a GPX track or a map area into a printable terrain model. Export it as 3MF and add it with New model.",
-    startUrl: "https://app.trailprint3d.com/",
-    openUrl: "",
-    extensions: "",
-  },
-];

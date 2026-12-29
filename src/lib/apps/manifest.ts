@@ -1,8 +1,8 @@
 // App manifests: a JSON file an app's maintainer publishes on the app's own site, so an admin installs the app by pasting one URL instead of filling in templates. Pure (no I/O; the fetch is ./manifest-fetch.ts), so the format's rules are unit-tested. Format reference for app authors: docs/integrations/apps.mdx#publishing-a-manifest. Design: docs/architecture/apps.md#manifests.
 //
-// Two properties make a manifest worth more than the form:
-// - **The site is pinned by where the file came from.** URLs inside are resolved against the manifest's own URL and must stay on its origin, so a manifest can't send files anywhere else, and a self-hosted copy (relative URLs) describes itself wherever it runs.
-// - **Only the site's owner can publish it**, which is the ownership check Printables does with a .well-known file.
+// A manifest can live in two kinds of place, and the review tells the admin which:
+// - **On the app's own site** (`publishedBySite`), with URLs relative to the file. Then only the site's owner could have published it, which is the ownership check Printables does with a .well-known file, and a self-hosted copy describes itself wherever it runs.
+// - **Anywhere else**, like a Jellyfin repository manifest on GitHub, with absolute URLs to the app's site. Then the admin trusts whoever publishes the file, as with any plugin repository, and the review says so. Moving the app to another site later counts as widening access (diffManifests).
 
 import { checkAppConfig } from "./template";
 import {
@@ -19,6 +19,7 @@ export const MAX_MANIFEST_BYTES = 64 * 1024;
 
 export type ParsedManifest = {
   manifestUrl: string;
+  // The app's site: where its URLs point, its single CORS origin. The same as the manifest's for one published by the app's site.
   origin: string;
   name: string;
   description: string;
@@ -32,6 +33,10 @@ export type ParsedManifest = {
   license: string | null;
   source: string | null;
   homepage: string | null;
+  // The manifest is served from the app's own site. False for one hosted elsewhere (GitHub, GitLab, a repository), which anyone could have written.
+  publishedBySite: boolean;
+  // Shipped with print-vault (./first-party/), reviewed by its maintainers. Everything fetched is third-party and gets the risk warning.
+  firstParty: boolean;
 };
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -40,7 +45,20 @@ const fail = (error: string): { ok: false; error: string } => ({ ok: false, erro
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-// Where to look for a manifest, given what the admin pasted: a .json URL is the manifest itself. Otherwise the app's directory comes first, so an app under a subpath works, then the site-wide .well-known location (RFC 8615 allows only the origin's root).
+// A forge's file page is HTML; its raw twin is the file. Pasting either works, as raw links do in Jellyfin. The raw link for GitHub is on another host (and redirects to another site aren't followed), so it is rewritten here. GitLab (gitlab.com or self-hosted, `/-/blob/` → `/-/raw/`) and Gitea/Forgejo/Codeberg (`/src/branch|tag|commit/` → `/raw/…/`) keep the host.
+export function rawFileUrl(url: URL): URL | null {
+  if (url.hostname === "github.com") {
+    const m = url.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/);
+    return m ? new URL(`https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}`) : null;
+  }
+  if (url.pathname.includes("/-/blob/")) {
+    return new URL(url.pathname.replace("/-/blob/", "/-/raw/"), url.origin);
+  }
+  const gitea = url.pathname.match(/^(\/[^/]+\/[^/]+)\/src\/(branch|tag|commit)\/(.+)$/);
+  return gitea ? new URL(`${gitea[1]}/raw/${gitea[2]}/${gitea[3]}`, url.origin) : null;
+}
+
+// Where to look for a manifest, given what the admin pasted: a .json URL is the manifest itself, wherever it is hosted. Otherwise the address is the app's, and its directory comes first, so an app under a subpath works, then the site-wide .well-known location (RFC 8615 allows only the origin's root).
 export function manifestCandidates(input: string): string[] | null {
   let url: URL;
   try {
@@ -52,7 +70,7 @@ export function manifestCandidates(input: string): string[] | null {
   if (url.username || url.password) return null;
   url.hash = "";
   url.search = "";
-  if (url.pathname.toLowerCase().endsWith(".json")) return [url.href];
+  if (url.pathname.toLowerCase().endsWith(".json")) return [(rawFileUrl(url) ?? url).href];
   const dir = url.pathname.endsWith("/") ? url : new URL("./", url);
   const candidates = [
     new URL(MANIFEST_FILENAME, dir).href,
@@ -154,9 +172,6 @@ export function parseManifest(text: string, manifestUrl: string): Result<ParsedM
     extensions: open ? (open.extensions as string[]).join(", ") : "",
   });
   if (!config.ok) return config;
-  if (config.config.origin !== base.origin) {
-    return fail(`The app's URLs must be on the manifest's own site (${base.origin}), not ${config.config.origin}`);
-  }
 
   // The URLs and the permissions must agree, so what the admin approves is what the app does.
   const declared = new Set([...required.value, ...optional.value]);
@@ -197,7 +212,7 @@ export function parseManifest(text: string, manifestUrl: string): Result<ParsedM
     ok: true,
     value: {
       manifestUrl: base.href,
-      origin: base.origin,
+      origin: config.config.origin,
       name: config.config.name,
       description: config.config.description,
       startUrlTemplate: config.config.startUrlTemplate,
@@ -209,6 +224,8 @@ export function parseManifest(text: string, manifestUrl: string): Result<ParsedM
       license,
       source: source.value,
       homepage: homepage.value,
+      publishedBySite: config.config.origin === base.origin,
+      firstParty: false,
     },
   };
 }
@@ -228,7 +245,7 @@ export type ManifestDiff = {
   other: string[];
 };
 
-// What an update would change, compared with what was approved. A URL change stays on the app's own origin by construction (parseManifest), so it is shown but isn't an escalation; anything that widens access is.
+// What an update would change, compared with what was approved. Anything that widens access is an escalation, and that includes moving the app to another site: files and the save link would go somewhere new. URL changes on the same site are shown, not flagged.
 export function diffManifests(
   approved: ParsedManifest,
   approvedPermissions: readonly AppPermission[],
@@ -245,6 +262,7 @@ export function diffManifests(
   for (const p of approvedPermissions) {
     if (!next.required.includes(p) && !next.optional.includes(p)) other.push(`No longer uses "${p}"`);
   }
+  if (next.origin !== approved.origin) wider.push(`Moves from ${approved.origin} to ${next.origin}`);
   const newTypes = next.extensions.filter((e) => !approved.extensions.includes(e));
   if (newTypes.length) wider.push(`Also opens ${newTypes.join(", ")} files`);
   const goneTypes = approved.extensions.filter((e) => !next.extensions.includes(e));

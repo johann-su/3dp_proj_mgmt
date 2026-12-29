@@ -14,11 +14,15 @@ import {
   type AppInput,
   type ManifestReview,
 } from "./actions";
-import { ManifestInstall, ManifestReviewCard, PermissionBadges } from "./manifest-install";
+import {
+  ManifestInstall,
+  ManifestReviewCard,
+  PermissionBadges,
+  type IncludedApp,
+} from "./manifest-install";
 import { APP_PERMISSIONS, derivePermissions, type AppPermission } from "@/lib/apps/permissions";
 import {
   APP_PLACEHOLDERS,
-  APP_PRESETS,
   checkOpenTemplate,
   checkStartTemplate,
   MAX_DESCRIPTION_LENGTH,
@@ -68,6 +72,10 @@ export type AppView = {
   permissions: AppPermission[];
   // Set when installed from a manifest; such apps change through Check for update, not the form.
   manifestUrl: string | null;
+  // The manifest is served from the app's own site (false: GitHub or another host).
+  publishedBySite: boolean;
+  // Installed from a manifest that ships with print-vault.
+  firstParty: boolean;
   license: string | null;
   source: string | null;
 };
@@ -111,7 +119,7 @@ function TemplateHint({
   );
 }
 
-// Add and edit share this form. It owns its field state; the parent remounts it (via `key`) to load a preset or reset after saving.
+// Add and edit share this form. It owns its field state; the parent remounts it (via `key`) to reset after saving.
 function AppForm({
   initial,
   submitLabel,
@@ -300,13 +308,13 @@ function AppRow({ app }: { app: AppView }) {
     setUpdate(res);
   }
 
-  async function handleApplyUpdate(optional: AppPermission[]) {
+  async function handleApplyUpdate(optional: AppPermission[], name: string) {
     if (!update) return;
     setBusy(true);
-    const res = await applyAppUpdate({ id: app.id, digest: update.digest, optional });
+    const res = await applyAppUpdate({ id: app.id, digest: update.digest, optional, name });
     setBusy(false);
     if (res.error) return void toast.error(res.error);
-    toast.success(`${update.manifest.name} updated`);
+    toast.success(`${name.trim() || update.manifest.name} updated`);
     setUpdate(null);
     router.refresh();
   }
@@ -348,7 +356,15 @@ function AppRow({ app }: { app: AppView }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm font-medium">{app.name}</span>
             {!app.enabled && <Badge variant="outline">Disabled</Badge>}
-            <Badge variant="outline">{app.manifestUrl ? "From its manifest" : "Added manually"}</Badge>
+            <Badge variant="outline">
+              {!app.manifestUrl
+                ? "Added manually"
+                : app.firstParty
+                  ? "Included with Print Vault"
+                  : app.publishedBySite
+                  ? "Manifest from its site"
+                  : `Manifest on ${new URL(app.manifestUrl).host}`}
+            </Badge>
           </div>
           {app.description && (
             <p className="text-xs text-muted-foreground">{app.description}</p>
@@ -417,7 +433,7 @@ function AppRow({ app }: { app: AppView }) {
                     review={update}
                     mode="update"
                     busy={busy}
-                    onConfirm={(optional) => void handleApplyUpdate(optional)}
+                    onConfirm={(optional, name) => void handleApplyUpdate(optional, name)}
                     onCancel={() => setUpdate(null)}
                   />
                 )}
@@ -476,7 +492,7 @@ function AppRow({ app }: { app: AppView }) {
   );
 }
 
-export function AppsSettings({ apps }: { apps: AppView[] }) {
+export function AppsSettings({ apps, included }: { apps: AppView[]; included: IncludedApp[] }) {
   const router = useRouter();
   const [draft, setDraft] = useState<{ key: number; initial: AppInput }>({
     key: 0,
@@ -512,11 +528,12 @@ export function AppsSettings({ apps }: { apps: AppView[] }) {
       <section>
         <h2 className="text-sm font-semibold mb-1">Install an app</h2>
         <p className="text-xs text-muted-foreground mb-2">
-          From the manifest its maintainers publish: you paste one address and approve what it may do.
+          From a manifest: one that ships with Print Vault, or a third-party one from its publisher. You
+          review what the app may do before anything is stored.
         </p>
         <Card>
           <CardContent className="py-5">
-            <ManifestInstall />
+            <ManifestInstall included={included} />
           </CardContent>
         </Card>
       </section>
@@ -541,20 +558,6 @@ export function AppsSettings({ apps }: { apps: AppView[] }) {
           <CollapsibleContent forceMount className="mt-2 data-[state=closed]:hidden">
             <Card>
               <CardContent className="grid gap-4 py-5">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  Start from:
-                  {APP_PRESETS.map((preset) => (
-                    <Button
-                      key={preset.name}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => reset({ ...EMPTY, ...preset, extensions: preset.extensions || ".3mf" })}
-                    >
-                      {preset.name}
-                    </Button>
-                  ))}
-                </div>
                 <AppForm
                   key={draft.key}
                   initial={draft.initial}
