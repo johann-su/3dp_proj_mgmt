@@ -28,6 +28,7 @@ export default async function SettingsLayout({
             showMcp={mcpEnabled}
             showApiKeys={apiEnabled}
             showUsers={isAdmin(session.user.role)}
+            showApps={isAdmin(session.user.role)}
             showDuplicates={canModerate}
             duplicateCount={duplicateCount}
           />

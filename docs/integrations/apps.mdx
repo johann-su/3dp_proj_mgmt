@@ -1,0 +1,257 @@
+---
+title: Apps
+description: Start external web tools from the catalog, open model files in them, and let them save results back
+---
+
+# Apps
+
+Apps are web tools that work with your catalog: an OpenSCAD editor, a scan measurer, a terrain-map generator, a label maker. Members use them in two ways:
+
+- **Start an app** from the **Apps** page in the sidebar. If the app supports it, your first save there **creates a new model**, and later saves add versions to it.
+- **Open a model file** in an app, from the file's download menu. If the app supports it, it saves its result back onto that model.
+
+Each app's card on the Apps page leads to its own page, which lists the models made with it, newest first. **Open in** reopens one in the app, on the file the app saved last.
+
+Every save is a [version](/features/versioning), so it can be undone.
+
+Apps are registered by an **admin** and run wherever they are hosted (a public site, or something you self-host next to Print Vault). Print Vault never loads an app's code. It hands the app URLs and nothing else.
+
+## Adding an app
+
+Go to **Settings → Apps** (admins only; it isn't in the Settings menu for other accounts). If your instance has no admin yet, set `INITIAL_ADMIN_EMAIL` to your account's email and open Settings again: see [User roles](/roles#bootstrapping-the-first-admin).
+
+The page shows the installed apps as tiles. **Add app** opens a dialog with three tabs:
+- **Verified**: apps Print Vault's maintainers vouch for;
+- **From a manifest**: a third-party app;
+- **Manually**: an app without a manifest.
+
+After installing, you land on the app's own page:
+- what it can do, and where members find it;
+- the **Enabled** switch;
+- **Check for update** (apps from a manifest);
+- **Edit**: for an app from a manifest, its name here and which optional permissions it holds; for a manual one, its whole setup;
+- **Refresh icon** and **Remove**;
+- its source, site, version, licence and dates.
+
+Only add apps you trust with your files: opening a file in an app sends that file to it. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
+
+### Verified apps
+
+The **Verified** tab lists the apps on Print Vault's list of verified apps. This project's maintainers vouch for where each one comes from, so they carry no third-party warning. The list names only where each app keeps its manifest, in the app's own repository. Print Vault reads it from there when you install or update, so the app's own releases reach you without a Print Vault release. The Print Vault server needs to reach that repository (GitHub, for now). For now the list has one app:
+
+- **ScadDesigner**: design parametric parts in OpenSCAD, from scratch or next to a scan. It is self-hosted (a static site, see its README), so **Install** first asks where you run it. That can be a public address or one on your local network, such as `http://192.168.1.20:8080/`: members' browsers have to reach it, the Print Vault server doesn't. Its manifest is then used with that address. Each deployment is its own install. Installing only connects it, so deploy it first: **How to deploy it** links to its instructions, a one-line Docker build.
+
+When the app's repository has a newer manifest, its page and tile say **Update available** (checked every half hour or so). **Check for update** shows the change like any other, and nothing changes until you apply it. The manifest follows the app's main branch. If you run a different build of it, such as a development one whose URLs changed, install that deployment from its own address in the **From a manifest** tab instead: it reads the manifest that build serves, as a third-party app.
+
+### Third-party apps
+
+Any other manifest is a **third-party** one: paste its URL in the **From a manifest** tab and choose **Look up**, as with a Jellyfin plugin repository. It can be hosted anywhere and named anything ending in `.json`:
+- on GitHub, GitLab (including self-hosted instances), Gitea or Forgejo, as a raw link or as the file's page, which is read as its raw file;
+- on the app's own site;
+- on any other host.
+
+You can also paste the app's own address, and Print Vault looks for `print-vault-app.json` in its folder and in `/.well-known/`. The Print Vault server fetches it, at install and at each update check, so it must be able to reach that address (a local-network host is fine if the server can see it). Files that need a login can't be fetched.
+
+**Know the risks before installing one.** A third-party manifest hasn't been reviewed by anyone but you, and the review screen says so:
+- The app receives the files members open in it. Print Vault can't see what it does with them, and the app's site can change after you install it.
+- With `create-models` or `save-versions`, it creates and changes models in the names of the members who use it. Print Vault limits it to the permissions you approve, and every save can be undone in the model's history.
+- A manifest served from the app's own site at least comes from whoever runs the app. One hosted elsewhere, on GitHub for example, could have been written by anyone about any site.
+
+Only install apps whose publisher you trust.
+
+Wherever it comes from, a manifest has to pass the same checks as the verified ones. It is refused if it doesn't: an unknown format version, a permission its URLs don't use, a URL that needs a permission it doesn't ask for, two URLs on different sites, a required permission this catalog doesn't offer. The error names the problem.
+
+### Reviewing and updating
+
+Before anything is stored, you see:
+
+- the app's name, the site it runs on, its licence and a link to its source, when it states them;
+- **where the manifest comes from:** a verified app, or third-party with the warning above;
+- a **name** for the app in this catalog, prefilled with the manifest's. Pick your own to tell apps apart; it's kept across updates;
+- what it will be able to do, in plain words. **Required** permissions come with the app. **Optional** ones you can decline, and the app then works without them;
+- the URLs it will use, under **Show the URLs it uses**.
+
+**Install** stores exactly the version you reviewed. If the manifest changes between the review and the click, the install is refused and you review again.
+
+An installed app doesn't follow changes to its manifest on its own. For a verified app, its page and tile say **Update available** when its repository has a newer manifest; for a third-party one, nothing tells you until you check. **Check for update** on the app's page lists what the current manifest would change, old and new side by side. Anything that widens what it may do (a new permission, a new file type, or moving to another site) is listed first, under **Needs your approval**; a newly offered optional permission is granted only if you tick it. Wording, links, licence and URL changes on the same site are listed below. **Update** (or **Approve and update**) applies it. A name you gave the app is kept; one that was just the manifest's follows the new one. To change the name or the optional permissions without an update, use **Edit**.
+
+### Icons
+
+Each app gets a tile picture. Members' browsers never load it from the app's site. That would tell the app's host who browses your catalog, and the catalog's security policy blocks it anyway. Instead, the **Print Vault server** fetches it when you install or update an app, shrinks it to a small image, and stores it. It looks in the app's manifest first (its `icon`), then at the icons the app's page declares (`<link rel="icon">` or `apple-touch-icon`; `.ico` files aren't supported). If the server can't reach the app, the tile shows the app's first letter; an icon carried inside the manifest still works. **Refresh icon** on the app's page fetches it again.
+
+### Permissions
+
+| Permission | What the app may do |
+|---|---|
+| `open-files` | Receive the files members open in it, of the types it names, one at a time, through a link that works for 10 minutes |
+| `create-models` | Create new models, owned by the member who opened it, and save new versions of those |
+| `save-versions` | Add files and save new versions on the models members open it from |
+
+Print Vault enforces these: a save the app isn't allowed is refused, and a launch it can't save from gets no save link. Whatever is approved, everything happens as the member who opened the app and only after they click, and no app can delete, trash or share anything. `read-catalog` (searching and reading the catalog while open) is reserved and not offered yet: an app that requires it can't be installed.
+
+### Adding an app manually
+
+For apps without a manifest, use the **Manually** tab:
+
+- **Name** and **Description**, shown on the Apps page.
+- **Start URL**: behind the **Open** button on the Apps page. Its only placeholder is `{returnUrl}`. Leave it empty if the app only works on a file.
+- **Open-a-file URL**: behind "Open in *name*" on matching model files. It must contain `{fileUrl}`. Leave it empty if the app doesn't take a file.
+- **Opens**: the model file types that offer the app (`.3mf`, `.step`, `.stp`, `.scad`), when it has an open-a-file URL.
+
+Both URLs must be on the same site. The form shows what the app will be able to do, which follows from the URLs: an open-a-file URL is `open-files`, `{returnUrl}` in it adds `create-models` and `save-versions`, and `{returnUrl}` in the start URL adds `create-models`.
+
+Any address works, public or on your local network. Two apps by other maintainers that don't publish a manifest yet:
+
+| App | Start URL | Open-a-file URL | Opens |
+|---|---|---|---|
+| [ScanRuler](https://github.com/CNCKitchen/scanruler): measure scans, repair meshes, reverse engineer to STEP | `https://scanruler.com/` | `https://scanruler.com/?open={fileUrl}` | `.3mf, .step, .stp` |
+| [TrailPrint3D](https://trailprint3d.com): terrain models from a GPX track or a map area | `https://app.trailprint3d.com/` | (none) | |
+
+For a copy you host yourself, use its address instead. Neither saves back: add what you export, as a file or with **New model** (TrailPrint3D: export **3MF**, since the catalog doesn't store STL).
+
+### URL placeholders
+
+Each value is URL-encoded. Placeholders may go in the path, query or fragment, never in the host.
+
+| Placeholder | Value | Start URL | Open URL |
+|---|---|---|---|
+| `{fileUrl}` | A URL the app can `GET` the file from, without signing in, for **10 minutes**. Its last path segment is the filename. | | ✓ (required) |
+| `{fileName}` | The file's name, e.g. `bracket.3mf` | | ✓ |
+| `{fileId}` / `{modelId}` | The file's and the model's ids | | ✓ |
+| `{modelTitle}` | The model's title | | ✓ |
+| `{modelUrl}` | The model's page in your catalog (sign-in required) | | ✓ |
+| `{returnUrl}` | Where the app can save files. Including it is what turns saving on for that URL. | ✓ | ✓ |
+
+For example, an editor that does both: start URL `https://editor.example.com/#save={returnUrl}`, open URL `https://editor.example.com/#open={fileUrl}&save={returnUrl}`. A fragment (`#…`) keeps the links out of the app host's access logs, if the app reads it.
+
+## What a member sees
+
+**Apps** is always in the sidebar. Until an admin adds one, the page explains how. Each card shows what the app does, what it is allowed to do (create models, save versions), the file types it opens, and an **Open** button if it can start without a file. An app that saves back starts with a fresh link each time. Its first save creates a model owned by you, which you'll find under **My Models**.
+
+On a model page, each matching file's download menu lists the apps that open it, under **Open in**, next to the slicers. Apps are not offered on [public share pages](/features/sharing).
+
+## Building an app
+
+*This is version 1 of the contract. Within version 1, changes are additive only: new optional parameters and new response fields. Ignore fields you don't know. Every save-back response carries `"version": 1`.*
+
+An app is any web page. To work with Print Vault, it reads the URL it was opened with:
+
+```js
+const params = new URLSearchParams(location.hash.slice(1)); // or location.search
+const fileUrl = params.get("open");  // your {fileUrl}, when opened from a file
+let returnUrl = params.get("save");  // your {returnUrl}, when saving is enabled
+```
+
+### Publishing a manifest
+
+Publish a manifest so admins install your app by pasting one URL. There are two ways:
+
+- **On your app's site**, as `print-vault-app.json` next to its page (or at `/.well-known/print-vault-app.json`), with relative URLs. Admins can then paste your app's address, the review shows the manifest as published by your site, and a self-hosted copy of your app describes itself at whatever address it runs.
+- **Anywhere else**, for example in your GitHub repository, with absolute URLs to where your app runs. Admins paste the file's URL. This suits an app with one public deployment; the review marks the manifest as not published by the app's site.
+
+An app-served example:
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "My editor",
+  "description": "Design parts in the browser. Your first save creates a model.",
+  "contract": 1,
+  "start": { "url": "./#save={returnUrl}" },
+  "open": { "url": "./#open={fileUrl}&save={returnUrl}", "extensions": [".scad", ".3mf"] },
+  "permissions": ["open-files", "create-models"],
+  "optionalPermissions": ["save-versions"],
+  "version": "1.4.0",
+  "license": "MIT",
+  "source": "https://github.com/you/my-editor",
+  "homepage": "https://my-editor.example",
+  "docs": "https://github.com/you/my-editor#readme",
+  "deploy": "https://github.com/you/my-editor#deploying",
+  "icon": "./icon.svg"
+}
+```
+
+- **URLs resolve against the manifest's address**, like a web app manifest's `start_url`. With `./` the same file works wherever your app is deployed. A manifest hosted elsewhere uses absolute URLs. Either way, `start` and `open` must be on one site, which is the only one that gets your files and the save link.
+- **`start`** (no file; its only placeholder is `{returnUrl}`) and **`open`** (must contain `{fileUrl}`, and lists the `extensions` it opens) are each optional. The [placeholders](#url-placeholders) are the same as in the form.
+- **Permissions must match the URLs.** `open` needs `open-files` as a required permission. `{returnUrl}` in `start` needs `create-models`, and in `open` needs `create-models` or `save-versions`, each required or optional. Declaring a permission no URL uses is refused, so admins never approve something that does nothing.
+- **Optional permissions can be declined.** Your app then gets no `{returnUrl}` for a launch it can't save from, and `modes` in `GET {returnUrl}` lists only what it may do. Read it rather than assuming.
+- **`docs`** and **`deploy`** (optional) are help links, resolved like the URLs:
+  - `docs` explains how the app works;
+  - `deploy` explains how to run your own copy.
+
+  They appear in the facts table on the app's page in Settings → Apps. For a self-hosted app, admins need the deploy link before installing does anything, so the install step shows it (or `docs` when there is no `deploy`).
+- **`icon`** (optional) is the tile picture: SVG, PNG, WebP or JPEG, square, at least 128 px. Give it as a URL resolved like the others, or as a `data:image/…` URL inside the manifest. The inline form shows up even when the catalog's server can't reach your app (a self-hosted copy on someone's LAN). An SVG must be self-contained: no external images, stylesheets or scripts.
+- **`version`** (optional) is the release of your app this manifest describes, such as `1.4.0` or `2026.12.1`: letters, digits and `. + _ -`, up to 40 characters. Admins see it on the app's page, and an update reads "From version 1.3.0 to 1.4.0". Print Vault only shows it, never compares it: an update is any change to the file. Bump it when you release, so admins can tell what they're approving.
+- **`contract`** names the save-back version your app speaks, and is required when any URL hands out `{returnUrl}`. Unknown fields are ignored, so the format can grow within `manifestVersion` 1.
+- Changing your manifest doesn't change installed copies: admins see the difference under **Check for update** and approve anything that widens access.
+- **To get your app verified,** open a pull request that adds an entry to the list in `src/lib/apps/verified/index.ts`: an id, the name, and a link to the manifest file in your repository (on the branch or tag catalogs should follow). For an app with one public deployment, add its `address` too. Your manifest stays in your repository and you keep developing it there. Write it with relative URLs, as if your deployment served it: Print Vault resolves them against the admin's address (self-hosted) or the listed one, and refuses a verified manifest whose URLs leave that site.
+
+### 1. Fetch the file (when opened from a file)
+
+```js
+const res = await fetch(fileUrl);
+const name = decodeURIComponent(new URL(res.url).pathname.split("/").pop());
+const bytes = await res.arrayBuffer();
+```
+
+The response allows cross-origin reads from your app's origin, which is the origin of the URLs the admin registered. Fetch it within 10 minutes of the launch.
+
+### 2. Save back
+
+`{returnUrl}` is valid for **12 hours**, as the member who opened the app.
+
+`GET {returnUrl}` describes where a save would go:
+
+```json
+{
+  "version": 1,
+  "app": { "name": "My editor" },
+  "model": { "id": "…", "title": "Cable clip", "url": "https://models.example.com/models/…" },
+  "file": { "id": "…", "filename": "clip.scad" },
+  "modes": ["add", "replace"],
+  "expiresAt": "2026-12-30T00:25:05.000Z",
+  "accepts": { "model": [".3mf", ".step", ".stp", ".scad"], "image": [".png", "…"], "pdf": [".pdf"], "video": [".mp4", "…"] },
+  "maxBytes": { "model": 1073741824, "image": 31457280, "pdf": 104857600, "video": 209715200 }
+}
+```
+
+- `model` is `null` when the app was started from the Apps page and hasn't saved yet.
+- `file` is what a replace would swap out, or `null`.
+- `modes` lists the modes a save accepts right now.
+
+`POST {returnUrl}?filename=<name>&mode=<mode>` with the file's bytes as the request body saves it:
+
+| `mode` | What it does |
+|---|---|
+| `new` | Creates a model holding this model file, owned by the member. Add `&title=<title>` (the filename is used otherwise). This is the first save of an app started from the Apps page. |
+| `add` (default) | Adds the file to the model. Models, images (they join the gallery), PDFs and videos are accepted; the extension decides which. |
+| `replace` | Puts this model file in the place of the file you opened, or of the model file you last saved. The old one stays in the model's history. |
+
+```js
+const save = await fetch(
+  `${returnUrl}?filename=${encodeURIComponent("clip.scad")}&mode=${firstSave ? "new&title=Cable%20clip" : "replace"}`,
+  { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob },
+);
+const result = await save.json();
+// 201 → { version, created, file: { id, filename, kind, size }, replaced, model: { id, title, url }, returnUrl, expiresAt }
+returnUrl = result.returnUrl; // use this one for the next save
+```
+
+**Use the `returnUrl` from the latest response for the next save.** It names the model and the file you just saved, so a later `mode=replace` overwrites your last save. The new `returnUrl` keeps the original expiry.
+
+**One launch creates at most one model.** If your first `mode=new` request is retried, for example after a dropped connection, the repeat answers `409` with the model and a `returnUrl` to continue with, instead of creating a second model. Link to `model.url` so the member can find what you saved.
+
+A model with several parts (map tiles, a render for the gallery) takes one save per file: `new` for the first, then `add` with the newest `returnUrl`.
+
+Errors are JSON `{ "version": 1, "error": "…", "code": "…" }`, readable from your app's origin:
+
+| Status | Meaning |
+|---|---|
+| `400` | Missing or unsupported `filename`, bad `mode`, empty body, or `new`/`replace` with a file that isn't a model file |
+| `401` | The `returnUrl` is invalid or expired, or the member's account is gone. Open the app from the catalog again |
+| `403` | An admin disabled the app or turned saving off, or this save needs a permission that wasn't approved (for example `save-versions` to change a model that existed before) |
+| `404` | The model was deleted or moved to the trash |
+| `409` | Nothing to save into yet (use `mode=new`), nothing left to replace, or this launch already created a model (the response carries `model` and a `returnUrl` to continue with) |
+| `413` | The file is larger than the limit for its kind (`maxBytes`) |
+
+If you test against `http://localhost:…`, register that exact origin as the app's URL. Cross-origin access is matched on scheme, host and port.

@@ -92,7 +92,7 @@ Not covered yet: restoring from the trash, version history, collection create/ed
 The rest of this page documents the routes the web UI calls. A few conventions hold across them:
 
 - **Base URL.** Every path below is relative to your deployment's public origin (`BETTER_AUTH_URL`, e.g. `https://models.example.com`) — so `POST /api/import` means `POST https://models.example.com/api/import`.
-- **Authentication is by session cookie.** Almost every endpoint requires a signed-in [session](/roles) and returns `401 {"error":"Unauthorized"}` without one — the whole catalog is private. The only alternative credential is the **signed file token** accepted by the file-serving routes (for the cookie-less consumers: the image optimizer and slicer deep links); it is minted by the app, not something a client requests. API keys are **not** accepted here — a programmatic client uses [the REST API](#rest-api-v1).
+- **Authentication is by session cookie.** Almost every endpoint requires a signed-in [session](/roles) and returns `401 {"error":"Unauthorized"}` without one — the whole catalog is private. The only alternative credentials are the **signed file token** accepted by the file-serving routes (for the cookie-less consumers: the image optimizer, slicer deep links and registered apps) and an app's **save-back grant** for `/api/apps/return`; both are minted by the app, not something a client requests. API keys are **not** accepted here — a programmatic client uses [the REST API](#rest-api-v1).
 - **JSON in and out.** Request and response bodies are JSON unless noted (file uploads send raw bytes; downloads and the STL preview return binary). Errors are `{ "error": "<message>" }` with a matching status code.
 - **This is not the whole surface.** Most mutations — creating and editing models and collections, trash and restore, user roles, connecting Bambu/Onshape accounts — run through **Next.js Server Actions**, not REST routes, so they don't appear here. This page covers the `/api/*` routes only.
 
@@ -139,6 +139,12 @@ Serves a stored model file, image, or PDF by its file `id` (a UUID). This is the
 ### `GET /api/files/<id>/<token>/<filename>`
 
 The same file as `/api/files/<id>`, addressed with the token as a **path segment** and a trailing filename. This form exists for **slicer deep links** (OrcaSlicer, Bambu Studio), which download the URL without cookies and derive a real `.3mf` name from the last path segment — and which don't strip the query string, so the token can't live in `?token=`. The `id` UUID is authoritative; the `filename` is cosmetic. See [Open in slicer](/features/slicing#open-in-slicer).
+
+Registered [apps](/integrations/apps) get their `{fileUrl}` in this form too, with a token that expires after 10 minutes. Requests whose `Origin` is exactly an enabled app's origin get `Access-Control-Allow-Origin` for it (never credentials); every response carries `Vary: Origin`.
+
+### `GET|POST|OPTIONS /api/apps/return/<grant>`
+
+An app's `{returnUrl}`: saves a file into the catalog. The signed `grant` in the path is the only credential: as the member who launched the app, for 12 hours, it reaches the model it names or creates at most one model per launch. `GET` describes the target and the modes that work now, `POST ?filename=<name>&mode=new|add|replace[&title=…]` with raw bytes saves (`201`), and `OPTIONS` answers the CORS preflight for the app's origin. Every response carries `"version": 1`. The full contract, with status codes, is in [Apps → Building an app](/integrations/apps#building-an-app).
 
 ### `GET /api/files/versions/<versionId>/<index>`
 

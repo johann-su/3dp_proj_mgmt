@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Blocks,
   Box,
   ChevronsUpDown,
   Cloud,
@@ -50,6 +51,7 @@ type SessionUser = { name: string; email: string };
 const browseItems = [
   { href: "/", label: "Home", icon: Home, exact: true },
   { href: "/search", label: "Search", icon: Search },
+  { href: "/apps", label: "Apps", icon: Blocks, auth: true },
   { href: "/models/mine", label: "My Models", icon: Box, auth: true },
   { href: "/collections/mine", label: "My Collections", icon: FolderOpen, auth: true },
   { href: "/models/liked", label: "Liked", icon: Heart, auth: true },
