@@ -32,7 +32,8 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 | File launch action (file menu) | `src/app/models/app-actions.ts` | — |
 | Save-back route | `src/app/api/apps/return/[grant]/route.ts` | — |
 | The writes | `createModelFromFile`, `saveFileToModel` in `src/lib/model-mutations.ts` | — |
-| Apps page | `src/app/apps/` | — |
+| Apps page, an app's page (`[id]/`) | `src/app/apps/` | — |
+| Which file an app reopens | `src/lib/apps/reopen.ts` | yes |
 | Admin UI: overview tiles, Add app dialog, review (`manifest-install.tsx`), manual form, the app's page (`[id]/`) | `src/app/settings/apps/` | — |
 | Icon rules (page icons, data URLs, SVG safety) | `src/lib/apps/icon.ts` | yes |
 | Icon fetch and rasterize; the shared bounded fetch | `src/lib/apps/icon-fetch.ts`, `bounded-fetch.ts` | no |
@@ -103,7 +104,9 @@ A manifest's optional `docs` and `deploy` links are resolved like its URLs (rela
 
 ## The Apps page and the sidebar
 
-`/apps` (members only) lists every enabled app as a card: a letter tile, the description, the file types it opens, and an **Open** button when it has a start URL. Favicons aren't used: the CSP allows same-origin images only, and fetching a third party's icon would tell it who browses the catalog.
+`/apps` (members only) lists every enabled app as a card: its icon (the stored data URL, see Icons), the description, the file types it opens, and an **Open** button when it has a start URL. What it may do is left to its page, since it is mostly the admin's concern.
+
+`/apps/[id]` is that app's page for members (enabled apps only): **Open**, the models it made, and a short note on how it works with the catalog. The models come from `app_launches` (one row per model an app created, see Launches), joined to live models, newest first, at most 100. **Open in** on each reopens it through `appLaunchUrl`, the download menu's action, on the file chosen by `fileToReopen`: the one the app saved last (`app_launches.file_id`), else the model's first file the app opens. Models a member only opened in the app aren't listed, because nothing records them. The card shows the count ("3 models made with it") as its link to the page.
 
 - A start URL **without** `{returnUrl}` is a plain `target=_blank` link, rendered into the page because it carries no secret. After the click, the card points to New model for adding what the member exported.
 - A start URL **with** `{returnUrl}` is minted on click by `appStartUrl`: the tab opens synchronously (popup blocker), the opener is cut, then it is pointed at the app. The grant names no model.

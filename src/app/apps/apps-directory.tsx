@@ -2,50 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { toast } from "sonner";
-import { ExternalLink } from "lucide-react";
-import { appStartUrl } from "./actions";
+import type { AppCardData } from "./app-card-data";
+import { OpenAppButton } from "./open-app-button";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import type { AppPermission } from "@/lib/apps/permissions";
 
-export type AppCardData = {
-  id: string;
-  name: string;
-  icon: string | null;
-  description: string;
-  // A start URL that hands out nothing, opened as a plain link.
-  startHref: string | null;
-  // A start URL with {returnUrl}: its link is minted on click.
-  startSavesBack: boolean;
-  // Whether it is offered in model files' menus, and for which types.
-  opensFiles: boolean;
-  extensions: string[];
-  // What an admin approved it to do, said on the card so members know before clicking.
-  permissions: AppPermission[];
+export type DirectoryApp = AppCardData & {
+  // Live models made with it, shown as a way to its page (./[id]), where they reopen in it.
+  modelCount: number;
 };
 
-// One app's card. It owns the "opened" hint, which tells the member where the result goes once the app's tab is open.
-function AppCard({ app }: { app: AppCardData }) {
+// One app's card: what it is and how to open it. What it may do and how files reach it are on its page. The card owns the "opened" hint, which tells the member where the result goes once the app's tab is open.
+function AppCard({ app }: { app: DirectoryApp }) {
   const [opened, setOpened] = useState(false);
-  const canStart = app.startSavesBack || app.startHref !== null;
-
-  async function start() {
-    // Open the tab synchronously, inside the click, so the popup blocker allows it, then point it at the app once the server has minted the save-back link. Cutting the opener keeps the third-party page from scripting this one.
-    const tab = window.open("", "_blank");
-    if (tab) tab.opener = null;
-    const res = await appStartUrl(app.id).catch(() => null);
-    if (!res || "error" in res) {
-      tab?.close();
-      toast.error(res?.error ?? `Couldn't open ${app.name}`);
-      return;
-    }
-    if (tab) tab.location.href = res.url;
-    else window.location.assign(res.url);
-    setOpened(true);
-  }
 
   return (
     <Card>
@@ -54,68 +25,49 @@ function AppCard({ app }: { app: AppCardData }) {
           {/* The icon the server fetched at install (a data URL, see src/lib/apps/icon.ts), or a letter tile. Never loaded from the app's site, which would tell it who browses this catalog. */}
           <AppIcon name={app.name} icon={app.icon} className="size-10 rounded-lg text-base" />
           <div className="min-w-0 grid gap-1">
-            <span className="truncate font-medium">{app.name}</span>
+            <Link href={`/apps/${app.id}`} prefetch={false} className="truncate font-medium hover:underline">
+              {app.name}
+            </Link>
             <div className="flex flex-wrap gap-1">
-              {app.opensFiles && app.extensions.map((ext) => (
-                <Badge key={ext} variant="outline" className="font-mono text-[11px]">
-                  {ext}
-                </Badge>
-              ))}
+              {app.opensFiles &&
+                app.extensions.map((ext) => (
+                  <Badge key={ext} variant="outline" className="font-mono text-[11px]">
+                    {ext}
+                  </Badge>
+                ))}
             </div>
           </div>
         </div>
 
         {app.description && <p className="text-sm text-muted-foreground">{app.description}</p>}
-        {(app.permissions.includes("create-models") || app.permissions.includes("save-versions")) && (
-          <ul className="grid gap-0.5 text-xs text-muted-foreground">
-            {app.permissions.includes("create-models") && <li>Can create models in your name</li>}
-            {app.permissions.includes("save-versions") && (
-              <li>Can save new versions of the models you open it from</li>
-            )}
-          </ul>
-        )}
 
-        <div className="mt-auto grid gap-2 text-xs text-muted-foreground">
-          {app.opensFiles && (
-            <p>
-              To work on a file you already have, open the model and choose {app.name} from the
-              file&apos;s download menu.
+        <div className="mt-auto grid gap-2">
+          {opened && (
+            <p className="text-sm">
+              {app.startSavesBack ? (
+                <>
+                  Your first save in {app.name} creates a new model, and later saves add versions to it. It shows up
+                  under <Link className="underline" href={`/apps/${app.id}`}>{app.name}</Link> and in{" "}
+                  <Link className="underline" href="/models/mine">My Models</Link>.
+                </>
+              ) : (
+                <>
+                  Done in {app.name}? Add what you exported with{" "}
+                  <Link className="underline" href="/models/new">New model</Link>.
+                </>
+              )}
             </p>
           )}
-          {opened &&
-            (app.startSavesBack ? (
-              <p>
-                Your first save in {app.name} creates a new model, and later saves add versions to
-                it. Find it under <Link className="underline" href="/models/mine">My Models</Link>.
-              </p>
-            ) : (
-              <p>
-                Done in {app.name}? Add what you exported with{" "}
-                <Link className="underline" href="/models/new">New model</Link>.
-              </p>
-            ))}
-          {canStart && (
-            <div>
-              {app.startHref ? (
-                <Button asChild size="sm">
-                  <a
-                    href={app.startHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setOpened(true)}
-                  >
-                    <ExternalLink className="size-4" />
-                    Open
-                  </a>
-                </Button>
-              ) : (
-                <Button size="sm" onClick={() => void start()}>
-                  <ExternalLink className="size-4" />
-                  Open
-                </Button>
-              )}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <OpenAppButton app={app} onOpened={() => setOpened(true)} />
+            {app.modelCount > 0 && (
+              <Button asChild size="sm" variant="ghost">
+                <Link href={`/apps/${app.id}`} prefetch={false}>
+                  {app.modelCount} {app.modelCount === 1 ? "model" : "models"} made with it
+                </Link>
+              </Button>
+            )}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -139,8 +91,7 @@ function EmptyState({ viewer, viewerEmail }: { viewer: AppsViewer; viewerEmail: 
         {viewer === "admin" ? (
           <>
             <p className="text-muted-foreground">
-              Add the first one under Settings → Apps. ScanRuler and TrailPrint3D are ready-made
-              presets.
+              Add the first one under Settings → Apps. ScadDesigner is ready to install there.
             </p>
             <div>
               <Button asChild size="sm">
@@ -169,7 +120,7 @@ export function AppsDirectory({
   viewer,
   viewerEmail,
 }: {
-  apps: AppCardData[];
+  apps: DirectoryApp[];
   viewer: AppsViewer;
   viewerEmail: string;
 }) {
