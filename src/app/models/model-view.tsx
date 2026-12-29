@@ -43,6 +43,7 @@ import { PinButton } from "@/components/pin-button";
 import { HistoryPanel, type ModelHistoryEntry } from "./[id]/history-panel";
 import { OnshapeSyncButton } from "./[id]/onshape-sync-button";
 import { SourceSyncButton } from "./[id]/source-sync-button";
+import type { AppLaunchOption } from "@/lib/apps/template";
 
 export type { CollectionOption };
 export type { PdfFileData, PrintFileData } from "./model-file-cards";
@@ -81,6 +82,8 @@ export type ModelViewData = {
   pinned?: boolean;
   collectionOptions: CollectionOption[];
   slicerConfigured: boolean;
+  // Apps a member can open a file in (Settings → Apps). Absent in the previews and the public share view, which hides the entries.
+  apps?: AppLaunchOption[];
   // Edit history, newest first (absent in the create-wizard preview).
   history?: ModelHistoryEntry[];
   // The anonymous public-share view: read-only like the previews (`modelId: null`), but what a visitor can act on stays live — BOM vendor links and the BOM CSV download.
@@ -120,6 +123,7 @@ export function ModelView({ data }: { data: ModelViewData }) {
     pinned,
     collectionOptions,
     slicerConfigured,
+    apps,
     history,
     share,
     publicShare,
@@ -326,6 +330,7 @@ export function ModelView({ data }: { data: ModelViewData }) {
             sourceName={sourceName}
             makerworldUrl={makerworldUrl}
             slicerConfigured={slicerConfigured}
+            apps={modelId ? (apps ?? []) : []}
             modelId={modelId}
             preview={filePreview}
           />

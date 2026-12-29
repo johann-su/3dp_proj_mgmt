@@ -14,7 +14,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import type { RuleGroup } from "@/lib/collection-rules";
 import type { BomItemInput } from "@/lib/bom";
 import type { DuplicateVia } from "@/lib/duplicate-key";
@@ -463,7 +463,9 @@ export type ModelVersionReason =
   | "edit"
   | "onshape-sync"
   | "source-sync"
-  | "revert";
+  | "revert"
+  // A registered app saved a file onto the model through its return URL (see the apps table).
+  | "app";
 
 // One file as recorded in a snapshot, in display order. Everything needed to re-insert the model_files row on revert; the bytes stay at s3Key.
 export type VersionFileSnapshot = {
@@ -698,6 +700,53 @@ export const importJobs = pgTable("import_jobs", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   // Doubles as the heartbeat: a "running" job whose updatedAt is stale was killed by a server restart and gets marked failed on the next poll.
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// --- Apps (start, open with, save back) ---
+//
+// External web tools an admin registered under Settings → Apps. An app has a start URL (the Apps page's Open button), an open URL ("Open in <name>" on matching model files), or both. With {returnUrl} in a URL, the app can save files back: as a new model, or onto the model it was opened from. The template rules and placeholders are in src/lib/apps/template.ts. See docs/architecture/apps.md.
+export const apps = pgTable("apps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  // Shown on the Apps page.
+  description: text("description").notNull().default(""),
+  // Behind the Apps page's Open button. No file is involved, so its only placeholder is {returnUrl}.
+  startUrlTemplate: text("start_url_template"),
+  // Behind "Open in <name>" on a model file; contains {fileUrl}.
+  urlTemplate: text("url_template"),
+  // The templates' shared web origin, derived on save (checkAppConfig) and never edited on its own. The tokened file route and the save-back route grant CORS to exactly the origins of enabled apps.
+  origin: text("origin").notNull(),
+  // Lowercase model-file extensions with their dot (".3mf"): which files offer this app. Empty when there is no open URL.
+  extensions: text("extensions").array().notNull().default([]),
+  // What the app may do (src/lib/apps/permissions.ts), as approved by an admin: a manifest's required permissions plus the optional ones ticked, or for a manually added app, derived from its URLs. The launch actions and the save-back route enforce this set.
+  permissions: text("permissions").array().notNull().default([]),
+  // Set for apps installed from a manifest: where it was read, the approved copy, and its SHA-256. The row's templates come from that copy, and updates are applied only after an admin reviews the difference.
+  manifestUrl: text("manifest_url"),
+  manifest: jsonb("manifest").$type<Record<string, unknown>>(),
+  manifestDigest: text("manifest_digest"),
+  // The tile picture as a small WebP data URL, fetched and rasterized by the server at install or update (src/lib/apps/icon.ts). Null: a letter tile.
+  icon: text("icon"),
+  // Disabling hides the app and immediately voids the save-back grants it holds (the return route re-checks on every request).
+  enabled: boolean("enabled").notNull().default(true),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  // One install per manifest; manually added apps have none.
+  uniqueIndex("apps_manifest_url_unique").on(t.manifestUrl).where(sql`${t.manifestUrl} IS NOT NULL`),
+]);
+
+// One row per launch that created a model through mode=new: what makes "a launch creates at most one model" hold across retries (see src/lib/apps/save-plan.ts). The id is the launch id inside the save-back grant, so nothing else needs to be stored about launches that never create a model. model_id is null only while the creation is in progress (the row is claimed first); a claim older than a few minutes with no model is taken over, so a crash mid-save can't wedge the launch.
+export const appLaunches = pgTable("app_launches", {
+  id: uuid("id").primaryKey(),
+  appId: uuid("app_id").references(() => apps.id, { onDelete: "set null" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  modelId: uuid("model_id").references(() => models.id, { onDelete: "cascade" }),
+  // The model file this launch saved last, which a replace through a grant without a model (the original returnUrl from the Apps page) swaps out.
+  fileId: uuid("file_id").references(() => modelFiles.id, { onDelete: "set null" }),
+  claimedAt: timestamp("claimed_at").notNull().defaultNow(),
 });
 
 // --- Relations ---

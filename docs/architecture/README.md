@@ -18,6 +18,7 @@ These are loaded **on demand**: read the relevant file before editing that subsy
 | Search, homepage listing, categories | [`search-and-catalog.md`](./search-and-catalog.md) |
 | MCP server, its tools, the OAuth provider wiring | [`mcp.md`](./mcp.md) |
 | REST API (`/api/v1`), API keys, the shared mutation core | [`api.md`](./api.md) |
+| Apps (Apps page, open with, save back), the CORS grant on tokened file URLs | [`apps.md`](./apps.md) |
 | OpenTelemetry, logging, metrics | [`observability.md`](./observability.md) |
 | Icon-only buttons & other UI conventions | [`ui-conventions.md`](./ui-conventions.md) |
 

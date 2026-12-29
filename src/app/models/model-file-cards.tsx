@@ -41,6 +41,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { FileDownloadMenu } from "./[id]/file-download-menu";
+import { appOpensFile, type AppLaunchOption } from "@/lib/apps/template";
 
 export type PrintFileData = {
   id: string | null;
@@ -144,6 +145,7 @@ function PrintFileRow({
   sourceName,
   makerworldUrl,
   slicerConfigured,
+  apps,
   deletable,
   preview,
 }: {
@@ -152,11 +154,15 @@ function PrintFileRow({
   sourceName: string | null;
   makerworldUrl: string | null;
   slicerConfigured: boolean;
+  apps: AppLaunchOption[];
   deletable?: { modelId: string };
   preview?: FilePreviewControl;
 }) {
-  // Slicer deep links only make sense for .3mf files — Bambu Studio hard-rejects any other filename ("unknown file format") and Orca would save a useless download. Other model files (.scad, .step) get a plain download.
+  // Slicer deep links only make sense for .3mf files — Bambu Studio hard-rejects any other filename ("unknown file format") and Orca would save a useless download. Other model files (.scad, .step) get a plain download, unless an app opens them.
   const is3mf = file.filename.toLowerCase().endsWith(".3mf");
+  const slicerPath = is3mf && file.slicerPath && (file.id || file.src) ? file.slicerPath : null;
+  // Apps need a live file id: the launch action mints its tokens from it.
+  const fileApps = file.id ? apps.filter((app) => appOpensFile(app.extensions, file.filename)) : [];
   const filaments = filamentSummary(file.printer);
   const missingSlots = file.printer?.missingFilamentSlots;
   const previewIndex = preview?.indexOf(file) ?? -1;
@@ -406,9 +412,11 @@ function PrintFileRow({
             filename={file.filename}
           />
         )}
-        {file.slicerPath && (file.id || file.src) && is3mf ? (
+        {slicerPath || fileApps.length > 0 ? (
           <FileDownloadMenu
-            slicerPath={file.slicerPath}
+            slicerPath={slicerPath}
+            fileId={file.id}
+            apps={fileApps}
             downloadHref={
               file.id
                 ? `/api/files/${file.id}?download=1`
@@ -459,6 +467,7 @@ export function PrintFilesCard({
   sourceName,
   makerworldUrl,
   slicerConfigured,
+  apps,
   modelId,
   preview,
 }: {
@@ -466,6 +475,8 @@ export function PrintFilesCard({
   sourceName: string | null;
   makerworldUrl: string | null;
   slicerConfigured: boolean;
+  // Registered apps offered in each matching file's menu; empty in the previews and on share pages.
+  apps: AppLaunchOption[];
   // Null in the create-wizard preview and version preview, which disables the customize link and variant deletion.
   modelId: string | null;
   // Click-to-preview wiring; absent where there is no 3D viewer to drive.
@@ -504,6 +515,7 @@ export function PrintFilesCard({
                   sourceName={sourceName}
                   makerworldUrl={makerworldUrl}
                   slicerConfigured={slicerConfigured}
+                  apps={apps}
                   preview={preview}
                 />
                 {file.customizer &&
@@ -531,6 +543,7 @@ export function PrintFilesCard({
                         sourceName={sourceName}
                         makerworldUrl={makerworldUrl}
                         slicerConfigured={slicerConfigured}
+                        apps={apps}
                         deletable={
                           variant.deletableByViewer && modelId
                             ? { modelId }

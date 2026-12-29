@@ -1,8 +1,9 @@
 "use client";
 
-// Slicer deep links (orcaslicer:// / bambustudioopen://) need an absolute URL to the .3mf file, which is only known in the browser — hence a client component.
+// Slicer deep links (orcaslicer:// / bambustudioopen://) need an absolute URL to the .3mf file, which is only known in the browser — hence a client component. The same menu offers the registered apps (Settings → Apps) that open this file type.
 
-import { Download, ExternalLink } from "lucide-react";
+import { AppWindow, Download, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,6 +18,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import type { AppLaunchOption } from "@/lib/apps/template";
+import { appLaunchUrl } from "../app-actions";
 
 // Orca and Bambu register different URL schemes (`orcaslicer:` vs. `bambustudioopen:` — NOT `bambustudio:`, an unregistered scheme fails silently) AND parse the link differently, so each builds its own URL from the same tokened file URL (`.../api/files/<id>/<token>/<name>.3mf`) and the `.3mf` name. Both apps download the URL themselves, without the session cookie, so the URL carries a signed access token — as a PATH segment, not `?token=`, because Orca keeps the query string when naming the file (below):
 //
@@ -40,17 +43,40 @@ export function FileDownloadMenu({
   downloadHref,
   filename,
   makerworldUrl,
+  fileId,
+  apps,
 }: {
-  // Cookie-less file URL prefix with the credential as a path segment — `/api/files/<id>/<file token>` for members, or `/api/files/shared/<id>/<share token>` on public share pages. Minted server-side; it, not a cookie, authenticates the slicer's download.
-  slicerPath: string;
+  // Cookie-less file URL prefix with the credential as a path segment — `/api/files/<id>/<file token>` for members, or `/api/files/shared/<id>/<share token>` on public share pages. Minted server-side; it, not a cookie, authenticates the slicer's download. Null hides the slicer entries (only .3mf files open in a slicer).
+  slicerPath: string | null;
   downloadHref: string;
   filename: string;
   makerworldUrl?: string;
+  // The live file, for the app links (null in previews and on share pages).
+  fileId: string | null;
+  // Registered apps that open this file type.
+  apps: AppLaunchOption[];
 }) {
-  function openInSlicer(buildUrl: (fileUrl: string, name: string) => string) {
+  function openInSlicer(
+    path: string,
+    buildUrl: (fileUrl: string, name: string) => string,
+  ) {
     const name = /\.3mf$/i.test(filename) ? filename : `${filename}.3mf`;
-    const fileUrl = `${window.location.origin}${slicerPath}/${encodeURIComponent(name)}`;
+    const fileUrl = `${window.location.origin}${path}/${encodeURIComponent(name)}`;
     window.location.assign(buildUrl(fileUrl, name));
+  }
+
+  async function openInApp(app: AppLaunchOption, id: string) {
+    // Open the tab synchronously, inside the click, so the popup blocker allows it, and point it at the app once the server has minted the link (its tokens are short-lived, so it can't be built at render). Cutting the opener keeps the third-party page from scripting this one.
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    const res = await appLaunchUrl(app.id, id).catch(() => null);
+    if (!res || "error" in res) {
+      tab?.close();
+      toast.error(res?.error ?? `Couldn't open ${filename} in ${app.name}`);
+      return;
+    }
+    if (tab) tab.location.href = res.url;
+    else window.location.assign(res.url);
   }
 
   return (
@@ -77,16 +103,28 @@ export function FileDownloadMenu({
             Download
           </a>
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Open in</DropdownMenuLabel>
-        {SLICERS.map((slicer) => (
-          <DropdownMenuItem
-            key={slicer.name}
-            onSelect={() => openInSlicer(slicer.buildUrl)}
-          >
-            {slicer.name}
-          </DropdownMenuItem>
-        ))}
+        {(slicerPath || (fileId && apps.length > 0)) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Open in</DropdownMenuLabel>
+          </>
+        )}
+        {slicerPath &&
+          SLICERS.map((slicer) => (
+            <DropdownMenuItem
+              key={slicer.name}
+              onSelect={() => openInSlicer(slicerPath, slicer.buildUrl)}
+            >
+              {slicer.name}
+            </DropdownMenuItem>
+          ))}
+        {fileId &&
+          apps.map((app) => (
+            <DropdownMenuItem key={app.id} onSelect={() => void openInApp(app, fileId)}>
+              <AppWindow className="size-4" />
+              {app.name}
+            </DropdownMenuItem>
+          ))}
         {makerworldUrl && (
           <>
             <DropdownMenuSeparator />

@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { buildSnapshot, summarizeVersionChange } from "@/lib/version-snapshot";
 import { getSession, signInRedirect } from "@/lib/auth";
+import { listLaunchableApps } from "@/lib/apps/registry";
 import { canActAsOwner } from "@/lib/roles";
 import { fileSrc, slicerFileBase } from "@/lib/file-token";
 import { resolveBedSizeMm } from "@/lib/printer-beds";
@@ -298,6 +299,8 @@ export default async function ModelPage({
     pinned,
     collectionOptions,
     slicerConfigured,
+    // Registered apps for the files' "Open in" entries (Settings → Apps). Members only: the share view (shared-model.ts) never gets them.
+    apps: await listLaunchableApps(),
     history,
     share: {
       token: shareToken,

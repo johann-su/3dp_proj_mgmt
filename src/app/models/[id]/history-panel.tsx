@@ -39,6 +39,7 @@ const reasonLabels: Record<ModelVersionReason, string> = {
   "onshape-sync": "Onshape sync",
   "source-sync": "Source sync",
   revert: "Reverted",
+  app: "Saved from an app",
 };
 
 // Edit history with per-version revert. Reverting is open to any signed-in user (same policy as editing) and append-only — it writes a new version instead of rewriting history, so a bad revert is itself revertable.
