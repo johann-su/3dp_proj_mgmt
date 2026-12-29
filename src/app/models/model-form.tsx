@@ -422,7 +422,7 @@ export function ModelForm({
     e.preventDefault();
 
     if (!hasModelFile) {
-      toast.error("Add at least one model file (.3mf or .scad)");
+      toast.error("Add at least one model file (.3mf, .stl or .scad)");
       setPreview(false);
       setStep(1);
       return;

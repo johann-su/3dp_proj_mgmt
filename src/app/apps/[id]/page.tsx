@@ -8,9 +8,11 @@ import { getSession, signInRedirect } from "@/lib/auth";
 import { fileSrc } from "@/lib/file-token";
 import { GALLERY_KINDS } from "@/lib/file-kind";
 import { fileToReopen } from "@/lib/apps/reopen";
+import { appNetwork } from "@/lib/apps/reachability";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
 import { appCardData } from "../app-card-data";
+import { AppNetworkNote } from "../app-network";
 import { OpenAppButton } from "../open-app-button";
 import { MadeWithList, type MadeModel } from "./made-with-list";
 
@@ -94,6 +96,7 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
         <AppIcon name={app.name} icon={app.icon} className="size-14 rounded-xl text-xl" />
         <div className="grid min-w-0 flex-1 basis-64 gap-1">
           <h1 className="text-2xl font-semibold">{app.name}</h1>
+          <AppNetworkNote network={appNetwork(app)} name={app.name} />
           {app.description && <p className="text-muted-foreground">{app.description}</p>}
         </div>
         <OpenAppButton app={card} />

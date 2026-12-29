@@ -6,6 +6,7 @@ import { getSession, signInRedirect } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
 import { parseStoredManifest } from "@/lib/apps/verified";
 import { verifiedListings, verifiedUpdate } from "@/lib/apps/verified/load";
+import { appReachability } from "@/lib/apps/reachability";
 import { AppsOverview, type AppTile } from "./apps-overview";
 import type { VerifiedItem } from "./manifest-install";
 
@@ -32,6 +33,8 @@ export default async function AppsSettingsPage() {
           kind: manifest?.verified ? "verified" : app.manifestUrl ? "third-party" : "manual",
           host: new URL(app.origin).host,
           updateAvailable: (await verifiedUpdate(app)) !== null,
+          // Not awaited: a dead app costs its tile a late line, not the page a timeout. Cached (src/lib/apps/reachability.ts).
+          reachability: appReachability(app),
         };
       }),
     ),

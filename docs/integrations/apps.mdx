@@ -31,7 +31,10 @@ After installing, you land on the app's own page:
 - **Check for update** (apps from a manifest);
 - **Edit**: for an app from a manifest, its name here and which optional permissions it holds; for a manual one, its whole setup;
 - **Refresh icon** and **Remove**;
-- its source, site, version, licence and dates.
+- its source, site, version, licence and dates;
+- whether it is **Online** right now, and the addresses its host name resolves to.
+
+Online is the server's view, for spotting a deployment that went down: the tile in the overview says **Offline** when the app stops answering. The server requests the app's page (the start URL, or else the open URL, without its query or fragment) with no cookies and the User-Agent `print-vault-apps/1`. The app's page checks on every view. The overview reuses a result for up to 5 minutes while the app answers, and 1 minute while it doesn't. Any answer counts as online, including a redirect to a sign-in page or a 404. An error from the server (5xx), no answer within 4 seconds, or no connection counts as offline, and the app's page says which. Because the server usually runs in the same network as a self-hosted app, Online doesn't mean members can reach it: that is what the **Local network** mark on the Apps page is for.
 
 Only add apps you trust with your files: opening a file in an app sends that file to it. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
 
@@ -65,7 +68,7 @@ For tools whose authors don't publish a manifest, Print Vault's maintainers keep
 - **ScanRuler**: measure scans, repair meshes, reverse engineer to STEP. It opens `.3mf`, `.step` and `.stp` files. Paste `https://github.com/johann-su/3dp-manifests/blob/main/scanruler/print-vault-app.json`.
 - **TrailPrint3D**: terrain models from a GPX track or a map area. It starts from the Apps page only. Paste `https://github.com/johann-su/3dp-manifests/blob/main/trailprint3d/print-vault-app.json`.
 
-Neither saves back yet: add what you export, as a file or with **New model**. From TrailPrint3D, export **3MF**, since the catalog doesn't store STL. These manifests point at each app's public site. For a copy you host yourself, add it [manually](#adding-an-app-manually).
+Neither saves back yet: add what you export, as a file or with **New model**. An exported `.stl` works too: it is [converted to `.3mf`](/features/models#stl-files) when you add it. These manifests point at each app's public site. For a copy you host yourself, add it [manually](#adding-an-app-manually).
 
 ### Reviewing and updating
 
@@ -133,6 +136,8 @@ For example, an editor that does both: start URL `https://editor.example.com/#sa
 ## What a member sees
 
 **Apps** is always in the sidebar. Until an admin adds one, the page explains how. Each card shows what the app does, what it is allowed to do (create models, save versions), the file types it opens, and an **Open** button if it can start without a file. An app that saves back starts with a fresh link each time. Its first save creates a model owned by you, which you'll find under **My Models**.
+
+An app whose address is on a local network is marked **Local network**, so members know they can open it from that network and need a VPN from anywhere else. The Print Vault server decides by looking up the app's host name: it counts as local when every address it resolves to is private (home and office ranges such as `192.168.x.x`, Tailscale's `100.x.y.z`, IPv6 unique-local, loopback). It uses the server's own DNS, so a host name whose internal record is private counts as local even if its public one isn't.
 
 On a model page, each matching file's download menu lists the apps that open it, under **Open in**, next to the slicers. Apps are not offered on [public share pages](/features/sharing).
 
@@ -216,14 +221,16 @@ The response allows cross-origin reads from your app's origin, which is the orig
   "file": { "id": "…", "filename": "clip.scad" },
   "modes": ["add", "replace"],
   "expiresAt": "2026-12-30T00:25:05.000Z",
-  "accepts": { "model": [".3mf", ".step", ".stp", ".scad"], "image": [".png", "…"], "pdf": [".pdf"], "video": [".mp4", "…"] },
-  "maxBytes": { "model": 1073741824, "image": 31457280, "pdf": 104857600, "video": 209715200 }
+  "accepts": { "model": [".3mf", ".step", ".stp", ".scad", ".stl"], "image": [".png", "…"], "pdf": [".pdf"], "video": [".mp4", "…"] },
+  "maxBytes": { "model": 1073741824, "image": 31457280, "pdf": 104857600, "video": 209715200 },
+  "maxStlBytes": 268435456
 }
 ```
 
 - `model` is `null` when the app was started from the Apps page and hasn't saved yet.
 - `file` is what a replace would swap out, or `null`.
 - `modes` lists the modes a save accepts right now.
+- An **`.stl`** is accepted as a model file and stored as the `.3mf` it is [converted to](/features/models#stl-files), so an app that only exports STL can save back. Its limit is `maxStlBytes`, and the response's `file.filename` is the stored `.3mf` name.
 
 `POST {returnUrl}?filename=<name>&mode=<mode>` with the file's bytes as the request body saves it:
 
@@ -253,11 +260,11 @@ Errors are JSON `{ "version": 1, "error": "…", "code": "…" }`, readable from
 
 | Status | Meaning |
 |---|---|
-| `400` | Missing or unsupported `filename`, bad `mode`, empty body, or `new`/`replace` with a file that isn't a model file |
+| `400` | Missing or unsupported `filename`, bad `mode`, empty body, `new`/`replace` with a file that isn't a model file, or an `.stl` that can't be read |
 | `401` | The `returnUrl` is invalid or expired, or the member's account is gone. Open the app from the catalog again |
 | `403` | An admin disabled the app or turned saving off, or this save needs a permission that wasn't approved (for example `save-versions` to change a model that existed before) |
 | `404` | The model was deleted or moved to the trash |
 | `409` | Nothing to save into yet (use `mode=new`), nothing left to replace, or this launch already created a model (the response carries `model` and a `returnUrl` to continue with) |
-| `413` | The file is larger than the limit for its kind (`maxBytes`) |
+| `413` | The file is larger than the limit for its kind (`maxBytes`, or `maxStlBytes` for an `.stl`) |
 
 If you test against `http://localhost:…`, register that exact origin as the app's URL. Cross-origin access is matched on scheme, host and port.

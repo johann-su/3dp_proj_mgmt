@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import type { AppNetwork } from "@/lib/apps/reachability";
 import type { AppCardData } from "./app-card-data";
+import { AppNetworkNote } from "./app-network";
 import { OpenAppButton } from "./open-app-button";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +14,8 @@ import { Card, CardContent } from "@/components/ui/card";
 export type DirectoryApp = AppCardData & {
   // Live models made with it, shown as a way to its page (./[id]), where they reopen in it.
   modelCount: number;
+  // Whether its address is on a local network, streamed in after the page (see ./app-network.tsx). Null when it has no URL to check.
+  network: Promise<AppNetwork | null> | null;
 };
 
 // One app's card: what it is and how to open it. What it may do and how files reach it are on its page. The card owns the "opened" hint, which tells the member where the result goes once the app's tab is open.
@@ -28,6 +32,7 @@ function AppCard({ app }: { app: DirectoryApp }) {
             <Link href={`/apps/${app.id}`} prefetch={false} className="truncate font-medium hover:underline">
               {app.name}
             </Link>
+            <AppNetworkNote network={app.network} name={app.name} />
             <div className="flex flex-wrap gap-1">
               {app.opensFiles &&
                 app.extensions.map((ext) => (

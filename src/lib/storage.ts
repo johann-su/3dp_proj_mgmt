@@ -6,7 +6,9 @@ import {
 } from "@/lib/blob-store";
 import { FsBlobStore } from "@/lib/blob-store-fs";
 import { S3BlobStore } from "@/lib/blob-store-s3";
+import { contentTypeForFilename } from "@/lib/file-kind";
 import { isAnimatedImage } from "@/lib/image-animated";
+import { convertStlStream, isStlFilename } from "@/lib/stl-to-3mf";
 import { reportError } from "@/lib/telemetry";
 
 let store: BlobStore | undefined;
@@ -73,6 +75,19 @@ export async function stageStream(
   await blobStore().put(key, body.pipeThrough(counter), contentType);
 
   return { key, filename, size, contentType, contentHash: digest.digest("hex") };
+}
+
+// Stages a file arriving from outside: a browser upload, a REST API upload, an app's save, a platform import. An .stl is read whole (up to MAX_STL_BYTES), wrapped in a .3mf and staged under the .3mf name, so the returned `filename` can differ from the one passed in; every other file streams through unchanged with `contentType`. Throws StlError for an STL that is too large or unreadable.
+export async function stageIncoming(
+  filename: string,
+  body: ReadableStream<Uint8Array>,
+  contentType: string,
+  // The body's Content-Length when known: lets an STL's buffer be allocated once, and one declared over the limit be refused before reading.
+  sizeHint?: number,
+): Promise<StagedFile> {
+  if (!isStlFilename(filename)) return stageStream(filename, body, contentType);
+  const converted = await convertStlStream(filename, body, { sizeHint });
+  return stageBuffer(converted.filename, converted.bytes, contentTypeForFilename(converted.filename));
 }
 
 // Reads a small text file (e.g. a parametric .scad source) from storage. Returns null when the object is missing or larger than maxBytes — callers treat that as "no parseable content", never as an error.

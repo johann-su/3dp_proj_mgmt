@@ -1,5 +1,5 @@
 # Node comes from the official image rather than the distro's `nodejs` package: Ubuntu/Debian ship EOL lines (18/20) that miss security releases such as CVE-2026-111497 (Node2Shell, Brotli RCE; fixed in 24.22.1). The official binary is built against an old glibc and runs on this base as-is.
-FROM node:24.22.1-trixie-slim AS node
+FROM node:24.22.3-trixie-slim AS node
 
 # OrcaSlicer ships for Linux only as an AppImage (built against Ubuntu 24.04) or a flatpak. The AppImage is an ELF runtime with a squashfs appended; it is unpacked with unsquashfs rather than by running `--appimage-extract`, so the image also cross-builds (an amd64 AppImage can't execute on an arm64 build host, even under emulation). The runtime stage is the matching Ubuntu.
 FROM ubuntu:24.04 AS orca

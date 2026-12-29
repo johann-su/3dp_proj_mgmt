@@ -322,19 +322,19 @@ test("mediaKindForFilename tells videos from photos by extension", () => {
   assert.equal(mediaKindForFilename("video-of-the-print.jpg"), "image");
 });
 
-// Dropping files skips the file input's accept filter, so the picker re-checks them itself: a dropped .stl, or a folder (no extension), must not slip into the model list.
+// Dropping files skips the file input's accept filter, so the picker re-checks them itself: a dropped .obj, or a folder (no extension), must not slip into the model list. An .stl is welcome: the upload converts it to a .3mf.
 test("partitionAccepted keeps only files whose extension is in the accept list", () => {
-  const files = ["Benchy.3MF", "clip.scad", "part.stl", "Photos", "notes.3mf.txt"].map(
+  const files = ["Benchy.3MF", "clip.scad", "hull.STL", "part.obj", "Photos", "notes.3mf.txt"].map(
     (name) => ({ name }),
   );
   const { accepted, rejected } = partitionAccepted(files, MODEL_ACCEPT);
   assert.deepEqual(
     accepted.map((f) => f.name),
-    ["Benchy.3MF", "clip.scad"],
+    ["Benchy.3MF", "clip.scad", "hull.STL"],
   );
   assert.deepEqual(
     rejected.map((f) => f.name),
-    ["part.stl", "Photos", "notes.3mf.txt"],
+    ["part.obj", "Photos", "notes.3mf.txt"],
   );
 });
 
