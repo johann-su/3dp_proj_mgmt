@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { ExternalLink } from "lucide-react";
 import { appStartUrl } from "./actions";
+import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,6 +14,7 @@ import type { AppPermission } from "@/lib/apps/permissions";
 export type AppCardData = {
   id: string;
   name: string;
+  icon: string | null;
   description: string;
   // A start URL that hands out nothing, opened as a plain link.
   startHref: string | null;
@@ -49,13 +51,8 @@ function AppCard({ app }: { app: AppCardData }) {
     <Card>
       <CardContent className="flex h-full flex-col gap-3 py-5">
         <div className="flex items-start gap-3">
-          {/* A letter tile, not the app's favicon: the CSP allows same-origin images only, and fetching a third party's icon would tell it who browses this catalog. */}
-          <div
-            aria-hidden
-            className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-base font-semibold"
-          >
-            {app.name.charAt(0).toUpperCase()}
-          </div>
+          {/* The icon the server fetched at install (a data URL, see src/lib/apps/icon.ts), or a letter tile. Never loaded from the app's site, which would tell it who browses this catalog. */}
+          <AppIcon name={app.name} icon={app.icon} className="size-10 rounded-lg text-base" />
           <div className="min-w-0 grid gap-1">
             <span className="truncate font-medium">{app.name}</span>
             <div className="flex flex-wrap gap-1">

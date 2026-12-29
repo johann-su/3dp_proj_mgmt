@@ -12,6 +12,7 @@ import {
   type AppPermission,
 } from "./permissions";
 import { APPS_CONTRACT_VERSION } from "./return-request";
+import { decodeDataUrl, isDataImageUrl } from "./icon";
 
 export const MANIFEST_VERSION = 1;
 export const MANIFEST_FILENAME = "print-vault-app.json";
@@ -30,13 +31,21 @@ export type ParsedManifest = {
   required: AppPermission[];
   optional: AppPermission[];
   unavailable: AppPermission[];
+  // The release of the app this manifest describes ("1.4.0", "2026.12.1"), for display and for telling updates apart. Free-form within a short token: not compared, only shown.
+  version: string | null;
   license: string | null;
   source: string | null;
   homepage: string | null;
+  // Help for admins and members on how the app works: a README on a forge, or docs the app serves itself. Resolved like the other URLs, so "./docs/" works for a self-hosted copy.
+  docs: string | null;
+  // How to run your own copy. For a self-hosted app the admin needs it before installing (the manifest alone starts nothing), so the install step links it. Falls back to `docs` there.
+  deploy: string | null;
+  // Where the server fetches the app's tile picture (see ./icon.ts): a URL resolved like the others, or a data:image URL carried in the manifest itself.
+  icon: string | null;
   // The manifest is served from the app's own site. False for one hosted elsewhere (GitHub, GitLab, a repository), which anyone could have written.
   publishedBySite: boolean;
-  // Shipped with print-vault (./first-party/), reviewed by its maintainers. Everything fetched is third-party and gets the risk warning.
-  firstParty: boolean;
+  // On print-vault's list of verified apps (./verified/), whose maintainers vouch for where it comes from. Everything else is third-party and gets the risk warning.
+  verified: boolean;
 };
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -207,6 +216,41 @@ export function parseManifest(text: string, manifestUrl: string): Result<ParsedM
   if (!homepage.ok) return homepage;
   const license =
     typeof data.license === "string" && data.license.trim() ? data.license.trim().slice(0, 60) : null;
+  let version: string | null = null;
+  if (data.version !== undefined && data.version !== null && data.version !== "") {
+    if (typeof data.version !== "string" || !/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$/.test(data.version.trim())) {
+      return fail('"version" must be a short version like "1.4.0" (letters, digits, . + _ -)');
+    }
+    version = data.version.trim();
+  }
+
+  // Help links, resolved like the app's URLs: relative ones work wherever a self-hosted copy runs. Placeholders mean nothing in a plain link.
+  const helpLink = (field: "docs" | "deploy"): Result<string | null> => {
+    const raw = data[field];
+    if (raw === undefined || raw === null || raw === "") return { ok: true, value: null };
+    const resolved = typeof raw === "string" ? resolveTemplate(raw, base.href) : null;
+    if (!resolved || !/^https?:/.test(resolved) || /\{[A-Za-z]+\}/.test(resolved)) {
+      return fail(`"${field}" must be a plain http(s) link`);
+    }
+    return { ok: true, value: resolved };
+  };
+  const docs = helpLink("docs");
+  if (!docs.ok) return docs;
+  const deploy = helpLink("deploy");
+  if (!deploy.ok) return deploy;
+
+  let icon: string | null = null;
+  if (data.icon !== undefined && data.icon !== null && data.icon !== "") {
+    if (typeof data.icon !== "string") return fail('"icon" must be a URL or a data:image URL');
+    if (isDataImageUrl(data.icon)) {
+      if (!decodeDataUrl(data.icon)) return fail('"icon" isn\'t a readable data:image URL');
+      icon = data.icon.trim();
+    } else {
+      const resolved = resolveTemplate(data.icon, base.href);
+      if (!resolved || !/^https?:/.test(resolved)) return fail('"icon" must be an http(s) URL or a data:image URL');
+      icon = resolved;
+    }
+  }
 
   return {
     ok: true,
@@ -221,11 +265,15 @@ export function parseManifest(text: string, manifestUrl: string): Result<ParsedM
       required: required.value,
       optional: optional.value.filter(isAvailablePermission),
       unavailable: optional.value.filter((p) => !isAvailablePermission(p)),
+      version,
       license,
       source: source.value,
       homepage: homepage.value,
+      docs: docs.value,
+      deploy: deploy.value,
+      icon,
       publishedBySite: config.config.origin === base.origin,
-      firstParty: false,
+      verified: false,
     },
   };
 }
@@ -238,14 +286,98 @@ export function approvedPermissions(manifest: ParsedManifest, chosenOptional: re
   ]);
 }
 
+// One difference between the approved manifest and a newer one, structured so the update review can show old and new values. `widens` marks what needs the admin's approval: more permissions, more file types, or another site (files and the save link would go somewhere new). URL changes on the same site, wording and narrower access don't.
+export type ManifestChange =
+  | { kind: "permission"; permission: AppPermission; change: "required" | "offered" | "dropped"; widens: boolean }
+  | { kind: "types"; added: string[]; removed: string[]; widens: boolean }
+  | {
+      kind: "field";
+      field:
+        | "site"
+        | "version"
+        | "name"
+        | "description"
+        | "startUrl"
+        | "openUrl"
+        | "license"
+        | "source"
+        | "homepage"
+        | "docs"
+        | "deploy"
+        | "icon";
+      before: string | null;
+      after: string | null;
+      widens: boolean;
+    };
+
+// What an update would change, compared with what was approved, in display order: what widens access first.
+export function manifestChanges(
+  approved: ParsedManifest,
+  approvedPermissions: readonly AppPermission[],
+  next: ParsedManifest,
+): ManifestChange[] {
+  const changes: ManifestChange[] = [];
+  for (const p of next.required) {
+    if (!approvedPermissions.includes(p)) changes.push({ kind: "permission", permission: p, change: "required", widens: true });
+  }
+  for (const p of next.optional) {
+    if (!approved.optional.includes(p) && !approved.required.includes(p)) {
+      changes.push({ kind: "permission", permission: p, change: "offered", widens: true });
+    }
+  }
+  if (next.origin !== approved.origin) {
+    changes.push({ kind: "field", field: "site", before: approved.origin, after: next.origin, widens: true });
+  }
+  const added = next.extensions.filter((e) => !approved.extensions.includes(e));
+  const removed = approved.extensions.filter((e) => !next.extensions.includes(e));
+  if (added.length || removed.length) changes.push({ kind: "types", added, removed, widens: added.length > 0 });
+  for (const p of approvedPermissions) {
+    if (!next.required.includes(p) && !next.optional.includes(p)) {
+      changes.push({ kind: "permission", permission: p, change: "dropped", widens: false });
+    }
+  }
+  const fields: [Extract<ManifestChange, { kind: "field" }>["field"], string | null, string | null][] = [
+    ["version", approved.version, next.version],
+    ["icon", approved.icon, next.icon],
+    ["name", approved.name, next.name],
+    ["description", approved.description || null, next.description || null],
+    ["docs", approved.docs, next.docs],
+    ["deploy", approved.deploy, next.deploy],
+    ["license", approved.license, next.license],
+    ["source", approved.source, next.source],
+    ["homepage", approved.homepage, next.homepage],
+    ["startUrl", approved.startUrlTemplate, next.startUrlTemplate],
+    ["openUrl", approved.urlTemplate, next.urlTemplate],
+  ];
+  for (const [field, before, after] of fields) {
+    if (before !== after) changes.push({ kind: "field", field, before, after, widens: false });
+  }
+  return changes;
+}
+
 export type ManifestDiff = {
-  // Need the admin's approval: more permissions, more file types.
+  // Need the admin's approval: more permissions, more file types, another site.
   wider: string[];
   // Shown, harmless: wording, URLs on the same site, narrower access.
   other: string[];
 };
 
-// What an update would change, compared with what was approved. Anything that widens access is an escalation, and that includes moving the app to another site: files and the save link would go somewhere new. URL changes on the same site are shown, not flagged.
+const FIELD_SUMMARY: Record<Extract<ManifestChange, { kind: "field" }>["field"], (c: { before: string | null; after: string | null }) => string> = {
+  site: (c) => `Moves from ${c.before} to ${c.after}`,
+  version: (c) => `Version ${c.before ?? "not stated"} → ${c.after ?? "not stated"}`,
+  name: (c) => `Renamed to “${c.after}”`,
+  description: () => "Description changed",
+  startUrl: () => "Start URL changed",
+  openUrl: () => "Open-a-file URL changed",
+  license: (c) => `License: ${c.after ?? "none stated"}`,
+  source: () => "Source link changed",
+  homepage: () => "Homepage changed",
+  docs: () => "Documentation link changed",
+  deploy: () => "Deployment guide link changed",
+  icon: () => "Icon changed",
+};
+
+// The same changes as one line each, for logs and compact summaries.
 export function diffManifests(
   approved: ParsedManifest,
   approvedPermissions: readonly AppPermission[],
@@ -253,25 +385,20 @@ export function diffManifests(
 ): ManifestDiff {
   const wider: string[] = [];
   const other: string[] = [];
-  for (const p of next.required) {
-    if (!approvedPermissions.includes(p)) wider.push(`Now requires "${p}"`);
+  for (const c of manifestChanges(approved, approvedPermissions, next)) {
+    const line =
+      c.kind === "permission"
+        ? c.change === "required"
+          ? `Now requires "${c.permission}"`
+          : c.change === "offered"
+            ? `Newly asks for "${c.permission}" (optional)`
+            : `No longer uses "${c.permission}"`
+        : c.kind === "types"
+          ? [c.added.length ? `Also opens ${c.added.join(", ")} files` : null, c.removed.length ? `No longer opens ${c.removed.join(", ")} files` : null]
+              .filter(Boolean)
+              .join("; ")
+          : FIELD_SUMMARY[c.field](c);
+    (c.widens ? wider : other).push(line);
   }
-  for (const p of next.optional) {
-    if (!approved.optional.includes(p) && !approved.required.includes(p)) wider.push(`Newly asks for "${p}" (optional)`);
-  }
-  for (const p of approvedPermissions) {
-    if (!next.required.includes(p) && !next.optional.includes(p)) other.push(`No longer uses "${p}"`);
-  }
-  if (next.origin !== approved.origin) wider.push(`Moves from ${approved.origin} to ${next.origin}`);
-  const newTypes = next.extensions.filter((e) => !approved.extensions.includes(e));
-  if (newTypes.length) wider.push(`Also opens ${newTypes.join(", ")} files`);
-  const goneTypes = approved.extensions.filter((e) => !next.extensions.includes(e));
-  if (goneTypes.length) other.push(`No longer opens ${goneTypes.join(", ")} files`);
-  if (approved.name !== next.name) other.push(`Renamed to “${next.name}”`);
-  if (approved.description !== next.description) other.push("Description changed");
-  if (approved.startUrlTemplate !== next.startUrlTemplate) other.push("Start URL changed");
-  if (approved.urlTemplate !== next.urlTemplate) other.push("Open-a-file URL changed");
-  if (approved.license !== next.license) other.push(`License: ${next.license ?? "none stated"}`);
-  if (approved.source !== next.source) other.push("Source link changed");
   return { wider, other };
 }

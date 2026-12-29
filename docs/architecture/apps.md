@@ -2,7 +2,7 @@
 
 *Read before touching the apps registry (Settings → Apps), the Apps page, the "Open in" app entries, the CORS grant on the tokened file route, or `/api/apps/return`. Update in the same PR that changes this behaviour. The operator- and app-author-facing contract is [`docs/integrations/apps.mdx`](../integrations/apps.mdx).*
 
-An **app** is an external web tool an admin registers. Members either **start** it from the Apps page (design something, and the app's first save creates a model) or **open a model file** in it (and the app saves back onto that model). Printables launched "Apps" (Dec 2026) as a directory of links. This is the version that hands files over and takes them back, which is what a private catalog gets value from. It generalizes the old `scanruler-integration` branch: ScanRuler is now a first-party manifest (`src/lib/apps/first-party/`), and so is TrailPrint3D (a start link only).
+An **app** is an external web tool an admin registers. Members either **start** it from the Apps page (design something, and the app's first save creates a model) or **open a model file** in it (and the app saves back onto that model). Printables launched "Apps" (Dec 2026) as a directory of links. This is the version that hands files over and takes them back, which is what a private catalog gets value from. It generalizes the old `scanruler-integration` branch. ScanRuler and TrailPrint3D are third-party: they install from a manifest their maintainers publish, or by hand.
 
 ## Why a URL and nothing else
 
@@ -17,12 +17,13 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 | Piece | Where | Pure? |
 |---|---|---|
 | Template rules, placeholders, the form check | `src/lib/apps/template.ts` | yes |
-| First-party manifests (shipped, reviewed) and their loader | `src/lib/apps/first-party/` | yes |
+| Verified apps: the list, refs, parsing at an address | `src/lib/apps/verified/index.ts` | yes |
+| Verified apps: reading their repositories, the pages' cache | `src/lib/apps/verified/load.ts` | yes (stubbed `fetch`) |
 | Save-back grant (sign/verify) | `src/lib/apps/return-grant.ts` | yes (key injected) |
 | Save request parsing (`filename`, `mode`, `title`), contract version | `src/lib/apps/return-request.ts` | yes |
 | What a save does (`planSave`, `requiredPermission`, `allowedModes`) | `src/lib/apps/save-plan.ts` | yes |
 | Permission names, manual-app derivation, `launchCanSave` | `src/lib/apps/permissions.ts` | yes |
-| Manifest format, coverage rules, approved set, update diff | `src/lib/apps/manifest.ts` | yes |
+| Manifest format, coverage rules, approved set, update diff (`manifestChanges`) | `src/lib/apps/manifest.ts` | yes |
 | Manifest fetch (candidates, redirects, size cap, digest) | `src/lib/apps/manifest-fetch.ts` | no |
 | CORS matching | `src/lib/apps/cors.ts` | yes |
 | Registry reads | `src/lib/apps/registry.ts` | no |
@@ -32,7 +33,9 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 | Save-back route | `src/app/api/apps/return/[grant]/route.ts` | — |
 | The writes | `createModelFromFile`, `saveFileToModel` in `src/lib/model-mutations.ts` | — |
 | Apps page | `src/app/apps/` | — |
-| Admin UI (install/review in `manifest-install.tsx`) | `src/app/settings/apps/` | — |
+| Admin UI: overview tiles, Add app dialog, review (`manifest-install.tsx`), manual form, the app's page (`[id]/`) | `src/app/settings/apps/` | — |
+| Icon rules (page icons, data URLs, SVG safety) | `src/lib/apps/icon.ts` | yes |
+| Icon fetch and rasterize; the shared bounded fetch | `src/lib/apps/icon-fetch.ts`, `bounded-fetch.ts` | no |
 
 ## Registry
 
@@ -46,13 +49,13 @@ The `apps` table holds a name, a description, a **start URL** (`start_url_templa
 
 ## Manifests
 
-**First-party vs third-party.** First-party means developed alongside print-vault: for now only ScadDesigner. Apps by other maintainers (ScanRuler, TrailPrint3D) are third-party, however well known.
-- **First-party** manifests in `src/lib/apps/first-party/` ship with print-vault and are reviewed in its pull requests. They install from the bundle with no fetch and carry no warning.
+**Verified vs third-party.**
+- **Verified** apps are listed in `src/lib/apps/verified/index.ts`, for now only ScadDesigner. The list is the trust decision: changing it takes commit access, so adding or removing one is a pull request here. An entry names only where the app's manifest lives in its own repository. The app develops that file like any other app's, and print-vault reads it at install and update, so no copy lives here. Verified apps carry no warning.
 - **Third-party** manifests are fetched from wherever their publisher hosts them, and their review shows a risk warning.
 
 Both go through the same `parseManifest`: there is no lighter path for either.
 
-A shipped manifest has no address of its own, so its URLs are absolute (one public deployment) or relative (a self-hosted app). For a relative one, the admin enters their deployment's address at install. The address may be on the LAN, because only browsers open it. It is normalized (`normalizeAddress`) and becomes part of the stored id, `first-party:<id>@<address>`, so each deployment is its own install, and an update check re-reads the bundle at the same address. Parsing without an address uses a `.invalid` base, which is how `needsAddress` tells the two kinds apart. `scad-designer.json` is a copy of ScadDesigner's own `public/print-vault-app.json`, so change the two together. `first-party.test.ts` checks every shipped manifest. The old form presets became documented manual examples, because they are third-party.
+A repository isn't where the app runs, so a verified manifest is parsed at an **address**, not at the file's URL. For a self-hosted app that is the admin's deployment, entered at install. It may be on the LAN, because only browsers open it. For a hosted one it is the entry's `address`. Relative URLs then resolve exactly as if that deployment served the file. Every URL must stay on the address's site (`parseVerified`), so a change in the app's repository can't send files elsewhere under the badge. The address is normalized (`normalizeAddress`) and is part of the stored id, `verified:<id>@<address>`. So each deployment is its own install, and the approved copy reads back without the list. An app dropped from the list keeps working, reads back unverified, and can't be updated through the list. Migration 0037 renamed the earlier `first-party:` ids, from when manifests shipped bundled. The old form presets became documented manual examples, because they are third-party.
 
 An app's maintainer publishes `print-vault-app.json`, and the admin installs the app by pasting its address (Settings → Apps → Install an app). That is the main path; the form stays for apps without a manifest. The format and the author-facing rules are in [`docs/integrations/apps.mdx`](../integrations/apps.mdx#publishing-a-manifest); what matters for the code:
 
@@ -65,8 +68,23 @@ An app's maintainer publishes `print-vault-app.json`, and the admin installs the
   A pasted `.json` that still answers with a web page gets "use the file's raw link". Otherwise the address is the app's: its folder first (so subpath deployments work), then `/.well-known/` at the origin root (RFC 8615 allows no other place). An HTML answer counts as "not here": sites answer unknown paths with their shell or sign-in page, often via a redirect.
 - **Fetching** (`manifest-fetch.ts`) runs server-side from admin-only actions. Private and loopback addresses are allowed on purpose, because a self-hosted app on the LAN or localhost is the normal case; the BOM image proxy's private-IP block would rule that out. The fetch is bounded instead: 10 s timeout, 64 KB cap, and redirects followed only within the site (plus the http → https upgrade on the same host). It sends a generic User-Agent that names neither the instance nor the admin.
 - **What gets stored is what was reviewed.** Preview returns the SHA-256 of the bytes, and install or update re-fetches and refuses on a different digest. The row keeps `manifest_url`, the raw approved `manifest`, its `manifest_digest`, and the templates, origin and types derived from it. A manifest app's URLs can't be edited through the form (`updateApp` skips rows with a `manifest_url`), and there is one install per manifest (partial unique index).
-- **Admins name apps**, as Jellyfin names repositories. The name defaults to the manifest's. On update, a name the admin chose is kept, and one equal to the old manifest name follows the new one (`suggestedName`). No column records which, because comparing with the stored copy is enough.
-- **Updates are pulled and reviewed, never applied silently.** Check for update re-fetches and `diffManifests` compares the result with the stored copy, parsed again against the stored URL. **Wider** changes (a newly required or newly offered permission, a new file type, a different site) need approval. **Other** changes are shown without a warning: wording, licence, URLs on the same site, and narrower access. Applying is the same digest-pinned write as install. The admin also re-chooses the optional permissions there.
+- **Admins name apps**, as Jellyfin names repositories. The name defaults to the manifest's. On update, a name the admin chose is kept, and one equal to the old manifest name follows the new one (`applyAppUpdate` decides; the update dialog doesn't ask). No column records which, because comparing with the stored copy is enough. The name and the optional permissions change through Edit (`updateAppSettings`), which never touches the approved manifest, so it needs no fetch or digest.
+- **Updates are pulled and reviewed, never applied silently.** Check for update re-fetches and `manifestChanges` compares the result with the stored copy, parsed again against the stored URL. It returns structured changes with old and new values, so the dialog can show them as rows (`[id]/update-review.tsx`); `diffManifests` is the same list as one line each. Changes marked `widens` (a newly required or newly offered permission, a new file type, a different site) need approval, and a newly offered optional one is granted only when ticked. The rest are shown without a warning: wording, licence, links, URLs on the same site, and narrower access. Applying is the same digest-pinned write as install. For a verified app the pages say **Update available** when its repository's file has a different digest (`verifiedUpdate`). They read it through a short in-process cache in `load.ts`: 30 minutes, or 5 after a failure, with a 4 s timeout. So a page view doesn't hit the forge, and an outage costs one timeout now and then. Installs and updates always fetch fresh. A third-party app can only find out through Check for update, because its host may be unreachable from the server.
+
+## Help links
+
+A manifest's optional `version` is display only: the facts table, the update dialog's description ("From version 0.1.0 to 0.2.0.", so the version isn't repeated as a row), and **Update to 0.2.0** on a verified app's page, read from its repository (`verifiedUpdate`). It is never compared: an update is a different digest, so a manifest edited without a version bump still shows up. For a self-hosted verified app it is the version on the branch the entry follows, which can differ from what the admin actually deployed.
+
+A manifest's optional `docs` and `deploy` links are resolved like its URLs (relative works for a self-hosted copy; placeholders are refused). The app's page lists them in its facts table (**Docs**, **Deploying**). The Verified tab shows `deploy ?? docs` next to a self-hosted app, because installing it only connects a deployment that has to exist already. The browser can't check that the entered address is up: the CSP's `connect-src 'self'` forbids it. The server can't either, since a LAN app need not be reachable from it. So the help link is the guard.
+
+## Icons
+
+`apps.icon` is a small WebP data URL (256 px), and `AppIcon` (`src/components/app-icon.tsx`) shows it, or a tinted letter tile. Only `data:image/` values are ever rendered, so a stored value can't make a browser contact another site.
+- **Why server-side:** loading the app's own favicon in members' browsers would need its origin in the CSP `img-src`, and would tell the app's host who browses the catalog.
+- **When it's fetched:** `fetchAppIcon` (`icon-fetch.ts`) runs from the admin actions (install, update, manual add/edit, Refresh icon). It is best effort: a failure keeps the previous icon, and an install never fails over its icon.
+- **Sources, best first** (pure rules in `icon.ts`): the manifest's `icon` (URL, or a data URL, which works when the server can't reach a LAN app; ScadDesigner ships its SVG that way); then the icons the app's start page declares (`findIconLinks`: SVG first, then the largest raster, `apple-touch-icon` counted as 180 px, ICO skipped because sharp can't read it).
+- **Fetch limits:** downloads go through `bounded-fetch.ts`, shared with manifests: 5 s timeout, 512 KB cap, same-site redirects only.
+- **SVG safety:** sharp renders SVGs on the server, so `svgIsSelfContained` refuses any SVG that references something outside itself (an `href` other than `#…` or `data:image/…`, `url(…)`, `@import`, scripts, `foreignObject`). A file:// or remote reference can't be pulled into the raster.
 
 ## Permissions
 
@@ -132,7 +150,7 @@ On click, `appLaunchUrl` (server action):
 ## Deliberately not done (yet)
 
 - **Share pages.** Offering apps there would hand a third-party host a credential for the whole shared model or collection. If wanted, mint a short file token from the share link in a public server action instead.
-- **App repositories** (Jellyfin-style): a URL listing many third-party manifests, installable with one click. The first-party folder is the built-in equivalent today.
+- **App repositories** (Jellyfin-style): a URL listing many third-party manifests, installable with one click. The verified list is the built-in equivalent today; a remote list would move the trust decision out of this repository.
 - **`read-catalog`**: reserved, see [Permissions](#permissions).
 - **Embedded panels** (iframe + postMessage bridge): needs per-request CSP.
 - **OAuth for apps.** The grant covers "save what I make". An app that wants to browse or search the catalog should use the REST API (`/api/v1`), whose OAuth clients are still on the roadmap.

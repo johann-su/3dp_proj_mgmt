@@ -39,6 +39,7 @@ export default async function AppsPage() {
           return {
             id: app.id,
             name: app.name,
+            icon: app.icon,
             description: app.description,
             // A start that can't save carries no token, so it goes to the page as a plain link, with {returnUrl} (if the template has one) expanded to nothing. One that can save is minted on click (appStartUrl).
             startHref:

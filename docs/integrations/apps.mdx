@@ -18,19 +18,32 @@ Apps are registered by an **admin** and run wherever they are hosted (a public s
 
 Go to **Settings → Apps** (admins only; it isn't in the Settings menu for other accounts). If your instance has no admin yet, set `INITIAL_ADMIN_EMAIL` to your account's email and open Settings again: see [User roles](/roles#bootstrapping-the-first-admin).
 
+The page shows the installed apps as tiles. **Add app** opens a dialog with three tabs:
+- **Verified**: apps Print Vault's maintainers vouch for;
+- **From a manifest**: a third-party app;
+- **Manually**: an app without a manifest.
+
+After installing, you land on the app's own page:
+- what it can do, and where members find it;
+- the **Enabled** switch;
+- **Check for update** (apps from a manifest);
+- **Edit**: for an app from a manifest, its name here and which optional permissions it holds; for a manual one, its whole setup;
+- **Refresh icon** and **Remove**;
+- its source, site, version, licence and dates.
+
 Only add apps you trust with your files: opening a file in an app sends that file to it. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
 
-### Apps included with Print Vault
+### Verified apps
 
-**Install an app** starts with the apps whose manifests ship with Print Vault, because they are developed alongside it. Their manifests are reviewed by this project's maintainers, so they carry no third-party warning. For now that is one app:
+The **Verified** tab lists the apps on Print Vault's list of verified apps. This project's maintainers vouch for where each one comes from, so they carry no third-party warning. The list names only where each app keeps its manifest, in the app's own repository. Print Vault reads it from there when you install or update, so the app's own releases reach you without a Print Vault release. The Print Vault server needs to reach that repository (GitHub, for now). For now the list has one app:
 
-- **ScadDesigner**: design parametric parts in OpenSCAD, from scratch or next to a scan. It is self-hosted (a static site, see its README), so **Review** first asks where you run it. That can be a public address or one on your local network, such as `http://192.168.1.20:8080/`: members' browsers have to reach it, the Print Vault server doesn't. The reviewed manifest is then used with that address. Each deployment is its own install.
+- **ScadDesigner**: design parametric parts in OpenSCAD, from scratch or next to a scan. It is self-hosted (a static site, see its README), so **Install** first asks where you run it. That can be a public address or one on your local network, such as `http://192.168.1.20:8080/`: members' browsers have to reach it, the Print Vault server doesn't. Its manifest is then used with that address. Each deployment is its own install. Installing only connects it, so deploy it first: **How to deploy it** links to its instructions, a one-line Docker build.
 
-A new Print Vault release can update an included manifest; **Check for update** shows the change like any other.
+When the app's repository has a newer manifest, its page and tile say **Update available** (checked every half hour or so). **Check for update** shows the change like any other, and nothing changes until you apply it. The manifest follows the app's main branch. If you run a different build of it, such as a development one whose URLs changed, install that deployment from its own address in the **From a manifest** tab instead: it reads the manifest that build serves, as a third-party app.
 
 ### Third-party apps
 
-Any other manifest is a **third-party** one: paste its URL under **Install an app** and choose **Look up**, as with a Jellyfin plugin repository. It can be hosted anywhere and named anything ending in `.json`:
+Any other manifest is a **third-party** one: paste its URL in the **From a manifest** tab and choose **Look up**, as with a Jellyfin plugin repository. It can be hosted anywhere and named anything ending in `.json`:
 - on GitHub, GitLab (including self-hosted instances), Gitea or Forgejo, as a raw link or as the file's page, which is read as its raw file;
 - on the app's own site;
 - on any other host.
@@ -44,21 +57,25 @@ You can also paste the app's own address, and Print Vault looks for `print-vault
 
 Only install apps whose publisher you trust.
 
-Wherever it comes from, a manifest has to pass the same checks as the included ones. It is refused if it doesn't: an unknown format version, a permission its URLs don't use, a URL that needs a permission it doesn't ask for, two URLs on different sites, a required permission this catalog doesn't offer. The error names the problem.
+Wherever it comes from, a manifest has to pass the same checks as the verified ones. It is refused if it doesn't: an unknown format version, a permission its URLs don't use, a URL that needs a permission it doesn't ask for, two URLs on different sites, a required permission this catalog doesn't offer. The error names the problem.
 
 ### Reviewing and updating
 
 Before anything is stored, you see:
 
 - the app's name, the site it runs on, its licence and a link to its source, when it states them;
-- **where the manifest comes from:** included with Print Vault, or third-party with the warning above;
+- **where the manifest comes from:** a verified app, or third-party with the warning above;
 - a **name** for the app in this catalog, prefilled with the manifest's. Pick your own to tell apps apart; it's kept across updates;
 - what it will be able to do, in plain words. **Required** permissions come with the app. **Optional** ones you can decline, and the app then works without them;
-- the URLs it will use, under **Technical details**.
+- the URLs it will use, under **Show the URLs it uses**.
 
 **Install** stores exactly the version you reviewed. If the manifest changes between the review and the click, the install is refused and you review again.
 
-An installed app doesn't follow changes to its manifest on its own. **Check for update** shows what the current manifest would change. Anything that widens what it may do (a new permission, a new file type, or moving to another site) is listed under **Needs your approval**; wording and URL changes on the same site are listed below it. **Update** applies it. The same dialog lets you change the optional permissions later.
+An installed app doesn't follow changes to its manifest on its own. For a verified app, its page and tile say **Update available** when its repository has a newer manifest; for a third-party one, nothing tells you until you check. **Check for update** on the app's page lists what the current manifest would change, old and new side by side. Anything that widens what it may do (a new permission, a new file type, or moving to another site) is listed first, under **Needs your approval**; a newly offered optional permission is granted only if you tick it. Wording, links, licence and URL changes on the same site are listed below. **Update** (or **Approve and update**) applies it. A name you gave the app is kept; one that was just the manifest's follows the new one. To change the name or the optional permissions without an update, use **Edit**.
+
+### Icons
+
+Each app gets a tile picture. Members' browsers never load it from the app's site. That would tell the app's host who browses your catalog, and the catalog's security policy blocks it anyway. Instead, the **Print Vault server** fetches it when you install or update an app, shrinks it to a small image, and stores it. It looks in the app's manifest first (its `icon`), then at the icons the app's page declares (`<link rel="icon">` or `apple-touch-icon`; `.ico` files aren't supported). If the server can't reach the app, the tile shows the app's first letter; an icon carried inside the manifest still works. **Refresh icon** on the app's page fetches it again.
 
 ### Permissions
 
@@ -72,14 +89,14 @@ Print Vault enforces these: a save the app isn't allowed is refused, and a launc
 
 ### Adding an app manually
 
-For apps without a manifest, fill in **Add an app manually**:
+For apps without a manifest, use the **Manually** tab:
 
 - **Name** and **Description**, shown on the Apps page.
 - **Start URL**: behind the **Open** button on the Apps page. Its only placeholder is `{returnUrl}`. Leave it empty if the app only works on a file.
 - **Open-a-file URL**: behind "Open in *name*" on matching model files. It must contain `{fileUrl}`. Leave it empty if the app doesn't take a file.
 - **Opens**: the model file types that offer the app (`.3mf`, `.step`, `.stp`, `.scad`), when it has an open-a-file URL.
 
-Both URLs must be on the same site. The form shows what the app will be able to do, which follows from the URLs: an open-a-file URL is `open-files`, `{returnUrl}` in it adds `create-models` and `save-versions`, and `{returnUrl}` in the start URL adds `create-models`. The form is collapsed by default, under the manifest installs.
+Both URLs must be on the same site. The form shows what the app will be able to do, which follows from the URLs: an open-a-file URL is `open-files`, `{returnUrl}` in it adds `create-models` and `save-versions`, and `{returnUrl}` in the start URL adds `create-models`.
 
 Any address works, public or on your local network. Two apps by other maintainers that don't publish a manifest yet:
 
@@ -142,9 +159,13 @@ An app-served example:
   "open": { "url": "./#open={fileUrl}&save={returnUrl}", "extensions": [".scad", ".3mf"] },
   "permissions": ["open-files", "create-models"],
   "optionalPermissions": ["save-versions"],
+  "version": "1.4.0",
   "license": "MIT",
   "source": "https://github.com/you/my-editor",
-  "homepage": "https://my-editor.example"
+  "homepage": "https://my-editor.example",
+  "docs": "https://github.com/you/my-editor#readme",
+  "deploy": "https://github.com/you/my-editor#deploying",
+  "icon": "./icon.svg"
 }
 ```
 
@@ -152,9 +173,16 @@ An app-served example:
 - **`start`** (no file; its only placeholder is `{returnUrl}`) and **`open`** (must contain `{fileUrl}`, and lists the `extensions` it opens) are each optional. The [placeholders](#url-placeholders) are the same as in the form.
 - **Permissions must match the URLs.** `open` needs `open-files` as a required permission. `{returnUrl}` in `start` needs `create-models`, and in `open` needs `create-models` or `save-versions`, each required or optional. Declaring a permission no URL uses is refused, so admins never approve something that does nothing.
 - **Optional permissions can be declined.** Your app then gets no `{returnUrl}` for a launch it can't save from, and `modes` in `GET {returnUrl}` lists only what it may do. Read it rather than assuming.
+- **`docs`** and **`deploy`** (optional) are help links, resolved like the URLs:
+  - `docs` explains how the app works;
+  - `deploy` explains how to run your own copy.
+
+  They appear in the facts table on the app's page in Settings → Apps. For a self-hosted app, admins need the deploy link before installing does anything, so the install step shows it (or `docs` when there is no `deploy`).
+- **`icon`** (optional) is the tile picture: SVG, PNG, WebP or JPEG, square, at least 128 px. Give it as a URL resolved like the others, or as a `data:image/…` URL inside the manifest. The inline form shows up even when the catalog's server can't reach your app (a self-hosted copy on someone's LAN). An SVG must be self-contained: no external images, stylesheets or scripts.
+- **`version`** (optional) is the release of your app this manifest describes, such as `1.4.0` or `2026.12.1`: letters, digits and `. + _ -`, up to 40 characters. Admins see it on the app's page, and an update reads "From version 1.3.0 to 1.4.0". Print Vault only shows it, never compares it: an update is any change to the file. Bump it when you release, so admins can tell what they're approving.
 - **`contract`** names the save-back version your app speaks, and is required when any URL hands out `{returnUrl}`. Unknown fields are ignored, so the format can grow within `manifestVersion` 1.
 - Changing your manifest doesn't change installed copies: admins see the difference under **Check for update** and approve anything that widens access.
-- **To ship your manifest with Print Vault,** open a pull request that adds it to `src/lib/apps/first-party/` and lists it in that folder's `index.ts`. Included manifests use absolute URLs to your app's public site, and a test checks that each one validates.
+- **To get your app verified,** open a pull request that adds an entry to the list in `src/lib/apps/verified/index.ts`: an id, the name, and a link to the manifest file in your repository (on the branch or tag catalogs should follow). For an app with one public deployment, add its `address` too. Your manifest stays in your repository and you keep developing it there. Write it with relative URLs, as if your deployment served it: Print Vault resolves them against the admin's address (self-hosted) or the listed one, and refuses a verified manifest whose URLs leave that site.
 
 ### 1. Fetch the file (when opened from a file)
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   approvedPermissions,
   diffManifests,
+  manifestChanges,
   manifestCandidates,
   parseManifest,
   type ParsedManifest,
@@ -122,6 +123,39 @@ test("an app that saves must name the save-back version it speaks", () => {
   assert.equal(parse({ manifestVersion: 1, name: "Trail", start: { url: "https://scad.example.com/" } }).ok, true);
 });
 
+// The icon rides along like the URLs: relative to the manifest, or inline so an app the server can't reach still has one.
+test("a manifest's icon resolves like its URLs or stays inline", () => {
+  assert.equal(parsed({ ...scad, icon: "./icon.svg" }).icon, "https://scad.example.com/icon.svg");
+  assert.equal(parsed({ ...scad, icon: "data:image/svg+xml;base64,PHN2Zy8+" }).icon, "data:image/svg+xml;base64,PHN2Zy8+");
+  assert.equal(parsed(scad).icon, null);
+  assert.equal(parse({ ...scad, icon: "javascript:alert(1)" }).ok, false);
+  assert.equal(parse({ ...scad, icon: 42 }).ok, false);
+  // A new icon is shown on update, but doesn't widen access.
+  const diff = diffManifests(parsed(scad), ["open-files", "create-models"], parsed({ ...scad, icon: "./new.png" }));
+  assert.deepEqual(diff.wider, []);
+  assert.ok(diff.other.includes("Icon changed"));
+});
+
+// Where an admin (or member) gets help: a README on a forge, or docs the app serves, relative like its URLs.
+test("a manifest's documentation link resolves like its URLs", () => {
+  assert.equal(parsed({ ...scad, docs: "https://github.com/you/scad#readme" }).docs, "https://github.com/you/scad#readme");
+  assert.equal(parsed({ ...scad, docs: "./docs/" }, "http://192.168.1.20:8080/print-vault-app.json").docs, "http://192.168.1.20:8080/docs/");
+  assert.equal(parsed(scad).docs, null);
+  assert.equal(parse({ ...scad, docs: "javascript:alert(1)" }).ok, false);
+  // A placeholder means nothing in a plain link.
+  assert.equal(parse({ ...scad, docs: "./help?f={fileUrl}" }).ok, false);
+  const diff = diffManifests(parsed(scad), ["open-files", "create-models"], parsed({ ...scad, docs: "./help/" }));
+  assert.deepEqual(diff.wider, []);
+  assert.ok(diff.other.includes("Documentation link changed"));
+});
+
+// A self-hosted app's admin needs to know how to run it before installing it does anything.
+test("a manifest's deployment guide is a plain link like docs", () => {
+  assert.equal(parsed({ ...scad, deploy: "https://github.com/you/scad#deploying" }).deploy, "https://github.com/you/scad#deploying");
+  assert.equal(parsed(scad).deploy, null);
+  assert.equal(parse({ ...scad, deploy: "ftp://x.example/" }).ok, false);
+});
+
 test("other manifest versions are refused, unknown fields ignored", () => {
   assert.equal(parse({ ...scad, manifestVersion: 2 }).ok, false);
   assert.equal(parse({ ...scad, icons: [{ src: "x.png" }], futureThing: true }).ok, true);
@@ -163,4 +197,34 @@ test("an update separates what widens access from what doesn't", () => {
   assert.ok(diffManifests(before, ["open-files", "create-models"], moved).wider.some((l) => l.includes("new.example")));
   // Nothing changed: nothing to approve.
   assert.deepEqual(diffManifests(before, ["open-files", "create-models"], before), { wider: [], other: [] });
+});
+
+// The update review shows old and new values, with what widens access first: that's the list an admin decides on.
+test("manifestChanges lists old and new values, widening ones first", () => {
+  const before = parsed(scad);
+  const after = parsed({
+    ...scad,
+    license: "GPL-3.0",
+    docs: "https://example.com/docs",
+    permissions: ["open-files", "create-models", "save-versions"],
+    optionalPermissions: [],
+  });
+  const changes = manifestChanges(before, ["open-files", "create-models"], after);
+  assert.deepEqual(changes[0], { kind: "permission", permission: "save-versions", change: "required", widens: true });
+  assert.ok(
+    changes.some((c) => c.kind === "field" && c.field === "license" && c.before === "AGPL-3.0" && c.after === "GPL-3.0" && !c.widens),
+  );
+  assert.ok(changes.some((c) => c.kind === "field" && c.field === "docs" && c.before === null && c.after === "https://example.com/docs"));
+  assert.deepEqual(manifestChanges(before, ["open-files", "create-models"], before), []);
+});
+
+// The version is only shown (facts table, "From version 0.1.0 to 0.2.0"), never compared, so any short release token passes; prose or a non-string is refused so it can't smuggle text into the UI.
+test("version is an optional short token, shown in the update's changes", () => {
+  assert.equal(parsed(scad).version, null);
+  assert.equal(parsed({ ...scad, version: "2026.12.1" }).version, "2026.12.1");
+  assert.equal(parsed({ ...scad, version: "1.4.0-beta.2+build.7" }).version, "1.4.0-beta.2+build.7");
+  assert.equal(parse({ ...scad, version: "the latest one" }).ok, false);
+  assert.equal(parse({ ...scad, version: 2 }).ok, false);
+  const changes = manifestChanges(parsed({ ...scad, version: "0.1.0" }), ["open-files", "create-models"], parsed({ ...scad, version: "0.2.0" }));
+  assert.deepEqual(changes, [{ kind: "field", field: "version", before: "0.1.0", after: "0.2.0", widens: false }]);
 });

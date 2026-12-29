@@ -50,7 +50,9 @@ export function SettingsNav({
         ...(showApps ? [appsItem] : []),
         ...(showDuplicates ? [duplicatesItem] : []),
       ].map((item) => {
-        const active = pathname === item.href;
+        // Nested pages (an app's page under /settings/apps) keep their section highlighted; Account (/settings) matches only itself.
+        const active =
+          pathname === item.href || (item.href !== "/settings" && pathname.startsWith(`${item.href}/`));
         const badge = item === duplicatesItem && duplicateCount > 0;
         return (
           <Link

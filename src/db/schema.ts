@@ -724,6 +724,8 @@ export const apps = pgTable("apps", {
   manifestUrl: text("manifest_url"),
   manifest: jsonb("manifest").$type<Record<string, unknown>>(),
   manifestDigest: text("manifest_digest"),
+  // The tile picture as a small WebP data URL, fetched and rasterized by the server at install or update (src/lib/apps/icon.ts). Null: a letter tile.
+  icon: text("icon"),
   // Disabling hides the app and immediately voids the save-back grants it holds (the return route re-checks on every request).
   enabled: boolean("enabled").notNull().default(true),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
