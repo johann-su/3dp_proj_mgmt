@@ -20,14 +20,27 @@ Whichever path you use, the model is created live in one step (imports prefill t
 
 ## File types
 
-Print Vault is built around **`.3mf`** — a zip container that carries geometry, slicer settings, and preview thumbnails in one file, which is what makes the metadata auto-fill below possible. STL support was deliberately removed; the container format keeps ingestion simple. The accepted extensions:
+Print Vault is built around **`.3mf`** — a zip container that carries geometry, slicer settings, and preview thumbnails in one file, which is what makes the metadata auto-fill below possible. Model files are stored as `.3mf`, `.step` or `.scad`; an **`.stl` is accepted and converted to a `.3mf`** as it is added (see [STL files](#stl-files)). The accepted extensions:
 
 | Kind | Extensions | Notes |
 |---|---|---|
-| Model files | `.3mf`, `.step` / `.stp`, `.scad` | `.3mf` is primary. `.step` exists for Onshape exports. `.scad` is [parametric OpenSCAD](/features/parametric) source. |
+| Model files | `.3mf`, `.stl`, `.step` / `.stp`, `.scad` | `.3mf` is primary. An `.stl` is stored as the `.3mf` it is converted to. `.step` exists for Onshape exports. `.scad` is [parametric OpenSCAD](/features/parametric) source. |
 | Images | `.png`, `.jpg` / `.jpeg`, `.webp`, `.gif` | Preview images. `.gif` may be animated. |
 | Videos | `.mp4`, `.webm`, `.mov` | Gallery videos. Played by the browser as-is — nothing is transcoded, so `.mov` won't play in Firefox. |
 | Documents | `.pdf` | Build instructions / manuals. |
+
+### STL files
+
+An `.stl` you upload, import from Printables, send through the [REST API](/api-reference#rest-api-v1) or save from an [app](/integrations/apps) is wrapped in a plain `.3mf` and stored under the same name with `.3mf` (`bracket.stl` becomes `bracket.3mf`). It holds the same geometry as the STL and no slicer settings, like a `.3mf` exported from CAD, so it opens in any slicer and gets [print estimates](/features/slicing) like other files.
+
+- **Millimeters.** An STL has no unit; slicers read it as millimeters, and so does the conversion. An STL exported in inches comes out 25.4× too small, as it would in your slicer.
+- **Placed on the plate.** The part is moved onto the middle of a 256 mm bed, resting at z = 0. Its orientation is kept as the designer exported it.
+- **Nothing is lost.** Every coordinate keeps the exact value it had in the STL, and points shared between triangles are stored once.
+- **Up to 256 MB.** Converting holds the whole STL in memory, so an `.stl` has a lower limit than other model files (1 GB). A larger one is refused, or skipped with a warning when importing.
+- **Duplicates are still caught.** The same STL always converts to the same `.3mf`, so adding it again is flagged like any other repeated file.
+- Downloading gives you the `.3mf`, not the original STL.
+
+### Validation
 
 Extensions are validated **server-side** on upload, and the stored content type is always derived from the (allowlisted) extension — never from anything the browser sends. This matters because images are served inline from the app's own origin, so a file that claimed to be `text/html` would otherwise be stored cross-site scripting. File routes also send `X-Content-Type-Options: nosniff`. Renaming an uploaded file always keeps its original extension, so a rename can't change what kind of file it is treated as.
 

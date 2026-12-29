@@ -17,17 +17,18 @@ import { allowedModes, planSave, requiredPermission, type LaunchRecord } from "@
 import { APP_PERMISSIONS, grantedPermissions, launchCanSave, type AppPermission } from "@/lib/apps/permissions";
 import { launchSavesBack } from "@/lib/apps/template";
 import {
+  ACCEPTED_MODEL_EXTENSIONS,
   contentTypeForFilename,
   IMAGE_EXTENSIONS,
   MAX_FILE_BYTES,
-  MODEL_EXTENSIONS,
   PDF_EXTENSIONS,
   VIDEO_EXTENSIONS,
 } from "@/lib/file-kind";
 import { logger } from "@/lib/logger";
 import { createModelFromFile, saveFileToModel, type MutationError } from "@/lib/model-mutations";
 import { deleteS3Keys } from "@/lib/model-versions";
-import { stageStream, type StagedFile } from "@/lib/storage";
+import { stageIncoming, type StagedFile } from "@/lib/storage";
+import { isStlFilename, MAX_STL_BYTES, StlError } from "@/lib/stl-to-3mf";
 import { reportError } from "@/lib/telemetry";
 
 export const runtime = "nodejs";
@@ -219,13 +220,15 @@ export async function GET(req: NextRequest, { params }: Params) {
       file,
       modes: allowedModes(grant, launch, file !== null, permissions),
       expiresAt: new Date(grant.exp * 1000).toISOString(),
+      // An .stl is stored as the .3mf it is converted to, under its own, lower limit.
       accepts: {
-        model: MODEL_EXTENSIONS,
+        model: ACCEPTED_MODEL_EXTENSIONS,
         image: IMAGE_EXTENSIONS,
         pdf: PDF_EXTENSIONS,
         video: VIDEO_EXTENSIONS,
       },
       maxBytes: MAX_FILE_BYTES,
+      maxStlBytes: MAX_STL_BYTES,
     },
     200,
     cors,
@@ -282,7 +285,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
   }
 
-  const staged = await stageBody(req, filename, MAX_FILE_BYTES[kind]);
+  const staged = await stageBody(req, filename, isStlFilename(filename) ? MAX_STL_BYTES : MAX_FILE_BYTES[kind]);
   if ("status" in staged) return refuse(staged.status, staged.code, staged.error);
   // Nothing references a staged object until the save commits, so on any refusal from here on it can go.
   const discardStaged = () =>
@@ -357,7 +360,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   return json(
     {
       created: plan.action === "create",
-      file: { id: result.fileId, filename, kind, size: staged.size },
+      // The stored name: an .stl's is the .3mf it became.
+      file: { id: result.fileId, filename: staged.filename, kind, size: staged.size },
       replaced,
       model: saved ? modelInfo(saved) : { id: result.modelId },
       returnUrl: nextReturnUrl(grant, result.modelId, nextFileId),
@@ -368,7 +372,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   );
 }
 
-// Streams the body into staging under the per-kind cap. Content-Length is optional (chunked uploads), so the cap is also enforced on the bytes as they stream past. Erroring the stream fails the put, which leaves nothing readable under the key (the BlobStore contract).
+// Streams the body into staging under the per-kind cap (an .stl's own, lower one: it is converted to a .3mf in memory by stageIncoming). Content-Length is optional (chunked uploads), so the cap is also enforced on the bytes as they stream past. Erroring the stream fails the put, which leaves nothing readable under the key (the BlobStore contract).
 async function stageBody(
   req: NextRequest,
   filename: string,
@@ -399,14 +403,18 @@ async function stageBody(
 
   let staged: StagedFile;
   try {
-    staged = await stageStream(
+    staged = await stageIncoming(
       filename,
       req.body.pipeThrough(limiter),
       // Never the request's Content-Type: the extension decides what the file is served as (see files.md, stored XSS).
       contentTypeForFilename(filename),
+      Number.isFinite(declared) && declared > 0 ? declared : undefined,
     );
   } catch (err) {
     if (overflow) return tooLarge;
+    if (err instanceof StlError) {
+      return err.tooLarge ? tooLarge : { status: 400, code: "invalid_request", error: `${filename}: ${err.message}` };
+    }
     reportError("App save-back: staging the upload failed", err);
     return { status: 500, code: "internal", error: "Storing the file failed — try again" };
   }

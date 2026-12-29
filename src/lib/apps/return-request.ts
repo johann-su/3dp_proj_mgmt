@@ -2,9 +2,9 @@
 
 import type { FileKind } from "@/db/schema";
 import {
-  fileKindForFilename,
+  ACCEPTED_MODEL_EXTENSIONS,
   IMAGE_EXTENSIONS,
-  MODEL_EXTENSIONS,
+  incomingKindForFilename,
   PDF_EXTENSIONS,
   VIDEO_EXTENSIONS,
 } from "@/lib/file-kind";
@@ -26,14 +26,15 @@ export const MAX_TITLE_LENGTH = 200;
 // The save-back contract's version, sent in every response of /api/apps/return. Within 1, changes are additive only (new optional parameters, new response fields; apps ignore fields they don't know). A breaking change becomes 2, served next to 1 for a while. Docs: docs/integrations/apps.mdx.
 export const APPS_CONTRACT_VERSION = 1;
 
+// What an app may send. An .stl is accepted and stored as the .3mf it is converted to (stageIncoming), so apps that only export STL can save back.
 const ALL_EXTENSIONS = [
-  ...MODEL_EXTENSIONS,
+  ...ACCEPTED_MODEL_EXTENSIONS,
   ...IMAGE_EXTENSIONS,
   ...PDF_EXTENSIONS,
   ...VIDEO_EXTENSIONS,
 ];
 
-// The name the file is stored under. Apps send whatever their user typed, so path segments are dropped (only the last one is kept), control characters are removed and the length is capped. The extension alone decides the file kind, as everywhere else (fileKindForFilename).
+// The name the file is saved under (an .stl's is then swapped for .3mf). Apps send whatever their user typed, so path segments are dropped (only the last one is kept), control characters are removed and the length is capped. The extension alone decides the file kind, as everywhere else (incomingKindForFilename).
 export function returnFilename(raw: string | null): string | null {
   if (!raw) return null;
   const last = raw.split(/[\\/]/).pop() ?? "";
@@ -49,7 +50,7 @@ export function parseReturnRequest(
   if (!filename) {
     return { ok: false, error: "Pass the file's name as ?filename=, e.g. ?filename=part.3mf" };
   }
-  const kind = fileKindForFilename(filename);
+  const kind = incomingKindForFilename(filename);
   if (!kind) {
     return {
       ok: false,
@@ -65,7 +66,7 @@ export function parseReturnRequest(
   if (mode !== "add" && kind !== "model") {
     return {
       ok: false,
-      error: `mode=${mode} needs a model file (${MODEL_EXTENSIONS.join(", ")}); add images and PDFs with mode=add`,
+      error: `mode=${mode} needs a model file (${ACCEPTED_MODEL_EXTENSIONS.join(", ")}); add images and PDFs with mode=add`,
     };
   }
 

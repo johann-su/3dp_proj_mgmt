@@ -35,8 +35,14 @@ test("a new model's title is cleaned up and capped", () => {
   assert.equal(blank.ok && blank.request.title, null);
 });
 
-test("a name the catalog doesn't store, or no name at all, is refused", () => {
-  assert.equal(parse("filename=mesh.stl").ok, false);
+// An app that only exports STL can save back: the file is accepted as a model and stored as the .3mf it is converted to.
+test("an .stl is accepted as a model file, for any mode", () => {
+  const parsed = parse("filename=mesh.stl&mode=replace");
+  assert.equal(parsed.ok && parsed.request.kind, "model");
+});
+
+test("a type the catalog can't take, or no name at all, is refused", () => {
+  assert.equal(parse("filename=mesh.obj").ok, false);
   assert.equal(parse("filename=").ok, false);
   assert.equal(parse("").ok, false);
 });
