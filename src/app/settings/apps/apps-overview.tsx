@@ -7,7 +7,9 @@ import { Blocks } from "lucide-react";
 import { AppIcon } from "@/components/app-icon";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import type { Reachability } from "@/lib/apps/reachability";
 import { AddAppDialog } from "./add-app-dialog";
+import { TileStatus } from "./app-status";
 import type { VerifiedItem } from "./manifest-install";
 
 export type AppTile = {
@@ -19,6 +21,8 @@ export type AppTile = {
   host: string;
   // A verified app whose repository has a newer manifest than the approved copy.
   updateAvailable: boolean;
+  // Whether it answers the server, streamed in (see ./app-status.tsx). The tile mentions it only when it doesn't.
+  reachability: Promise<Reachability> | null;
 };
 
 const KIND_LABEL: Record<AppTile["kind"], string> = {
@@ -47,6 +51,7 @@ function Tile({ app }: { app: AppTile }) {
           {app.enabled ? "Enabled" : "Disabled"} · {KIND_LABEL[app.kind]}
         </span>
         {app.updateAvailable && <span className="text-xs font-medium text-primary">Update available</span>}
+        <TileStatus status={app.reachability} />
       </div>
     </Link>
   );

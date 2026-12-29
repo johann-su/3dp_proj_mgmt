@@ -30,9 +30,11 @@ import {
   type ManifestReview,
 } from "../actions";
 import { AppForm, toInput } from "../app-form";
+import { NetworkValue, StatusValue } from "../app-status";
 import { ManifestSettingsForm } from "./manifest-settings-form";
 import { UpdateReview } from "./update-review";
 import { APP_PERMISSIONS, type AppPermission } from "@/lib/apps/permissions";
+import type { AppNetwork, Reachability } from "@/lib/apps/reachability";
 import { formatDate } from "@/lib/format";
 import { AppIcon } from "@/components/app-icon";
 import { Badge } from "@/components/ui/badge";
@@ -68,6 +70,9 @@ export type AppDetailView = {
   startUrlTemplate: string | null;
   urlTemplate: string | null;
   extensions: string[];
+  // Whether it answers the server, and the addresses it resolves to (../app-status.tsx).
+  reachability: Promise<Reachability> | null;
+  network: Promise<AppNetwork | null> | null;
   permissions: AppPermission[];
   declined: AppPermission[];
   // For apps from a manifest: its optional permissions and name, for the Edit dialog.
@@ -369,6 +374,12 @@ export function AppDetail({ app }: { app: AppDetailView }) {
             {app.version && <Fact label="Version">{app.version}</Fact>}
             <Fact label="Runs on">
               <Host value={new URL(app.origin).host} />
+            </Fact>
+            <Fact label="Status">
+              <StatusValue status={app.reachability} />
+            </Fact>
+            <Fact label="Address">
+              <NetworkValue network={app.network} />
             </Fact>
             {app.docs && (
               <Fact label="Docs">

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { appLaunches, models, user } from "@/db/schema";
 import { getSession, signInRedirect } from "@/lib/auth";
 import { listEnabledApps } from "@/lib/apps/registry";
+import { appNetwork } from "@/lib/apps/reachability";
 import { isAdmin } from "@/lib/roles";
 import { appCardData } from "./app-card-data";
 import { AppsDirectory } from "./apps-directory";
@@ -45,6 +46,8 @@ export default async function AppsPage() {
         apps={rows.map((app) => ({
           ...appCardData(app),
           modelCount: made.find((m) => m.appId === app.id)?.n ?? 0,
+          // Not awaited: a card on a local network streams its note in when the lookup answers.
+          network: appNetwork(app),
         }))}
       />
     </div>

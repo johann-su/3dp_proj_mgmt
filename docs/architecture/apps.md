@@ -37,6 +37,8 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 | Admin UI: overview tiles, Add app dialog, review (`manifest-install.tsx`), manual form, the app's page (`[id]/`) | `src/app/settings/apps/` | — |
 | Icon rules (page icons, data URLs, SVG safety) | `src/lib/apps/icon.ts` | yes |
 | Icon fetch and rasterize; the shared bounded fetch | `src/lib/apps/icon-fetch.ts`, `bounded-fetch.ts` | no |
+| Local-network and online checks, their cache | `src/lib/apps/reachability.ts` | yes (stubbed `fetch`) |
+| Members' "Local network" note; admins' status and address | `src/app/apps/app-network.tsx`, `src/app/settings/apps/app-status.tsx` | — |
 
 ## Registry
 
@@ -76,7 +78,7 @@ An app's maintainer publishes `print-vault-app.json`, and the admin installs the
 
 A manifest's optional `version` is display only: the facts table, the update dialog's description ("From version 0.1.0 to 0.2.0.", so the version isn't repeated as a row), and **Update to 0.2.0** on a verified app's page, read from its repository (`verifiedUpdate`). It is never compared: an update is a different digest, so a manifest edited without a version bump still shows up. For a self-hosted verified app it is the version on the branch the entry follows, which can differ from what the admin actually deployed.
 
-A manifest's optional `docs` and `deploy` links are resolved like its URLs (relative works for a self-hosted copy; placeholders are refused). The app's page lists them in its facts table (**Docs**, **Deploying**). The Verified tab shows `deploy ?? docs` next to a self-hosted app, because installing it only connects a deployment that has to exist already. The browser can't check that the entered address is up: the CSP's `connect-src 'self'` forbids it. The server can't either, since a LAN app need not be reachable from it. So the help link is the guard.
+A manifest's optional `docs` and `deploy` links are resolved like its URLs (relative works for a self-hosted copy; placeholders are refused). The app's page lists them in its facts table (**Docs**, **Deploying**). The Verified tab shows `deploy ?? docs` next to a self-hosted app, because installing it only connects a deployment that has to exist already. The browser can't check that the entered address is up: the CSP's `connect-src 'self'` forbids it. The server's online check (see [Where an app can be reached from](#where-an-app-can-be-reached-from)) isn't proof either, since a LAN app need not be reachable from it. So the help link is the guard, and the install doesn't refuse an address the server can't reach.
 
 ## Icons
 
@@ -112,6 +114,15 @@ A manifest's optional `docs` and `deploy` links are resolved like its URLs (rela
 - A start URL **with** `{returnUrl}` is minted on click by `appStartUrl`: the tab opens synchronously (popup blocker), the opener is cut, then it is pointed at the app. The grant names no model.
 
 The sidebar's **Apps** item (Browse, after Search) shows for every signed-in member, even with no apps, so the feature can be found. The empty page explains what apps are and who can add one, in three versions: an admin gets an "Add an app" button, a member is told to ask an admin, and on an instance with **no admin at all** the page names `INITIAL_ADMIN_EMAIL` with the viewer's email. That last case matters because Settings → Apps is admin-only, so without the hint nobody could find out why it's missing.
+
+### Where an app can be reached from
+
+A self-hosted app often lives on a homelab LAN (scad.home.jhns.me → 192.168.x.x), and members away from home can open it only over a VPN. `reachability.ts` gives two answers, both from the server, for different readers:
+
+- **Members: Local network.** `appNetwork` resolves the app's host with the server's resolver, and `networkOf` calls it local when *every* address is private (`isPrivateOrReservedIp` from `net-guard.ts`: RFC 1918, Tailscale's CGNAT range, loopback, link-local, IPv6 unique-local). One public address makes it public. The cards and the app's page show a **Local network** note with a VPN hint; public apps show nothing, and so does a host that doesn't resolve on the server. Split-horizon DNS is read from the inside, so a host with a private internal record counts as local. The lookup has a 2 s timeout and is cached per host: 10 minutes, or 1 after a failure.
+- **Admins: Online.** `appReachability` GETs the page Open goes to: the start URL, else the open URL, with placeholders emptied and the query and fragment dropped (`reachabilityTarget`), so no launch parameters are sent. It sends no cookies and the generic User-Agent, and it doesn't follow redirects. Any status below 500 is online, a 3xx to a sign-in page or a 404 included. A 5xx is offline: a proxy whose app is down, or a broken app. A TLS error over the **certificate** counts as online, because the host answered; self-hosted apps behind an internal CA are trusted by members' browsers but not by Node. Refused, unresolvable, unreachable or dropped connections and the **4 s** timeout are offline, each with a reason. It is shown only in Settings → Apps: the server usually sits inside the app's network, so "online" says nothing about a member's browser. It is a signal that a deployment broke. Tiles mention it only when offline. The app's settings page checks `fresh` on every view, because that is where an admin reloads after a fix, and the overview's cached copy is replaced by the result. Otherwise results are cached per URL for 5 minutes while online and 1 minute while offline.
+- **Why not the browser.** It would be the only check from the member's side of the network, but `connect-src 'self'` blocks it. Every member's browser would also contact the app's host on each view, which the icons avoid. And Chrome's Local Network Access asks permission before a public page may reach a private address. Revisit this only together with a per-request CSP.
+- **Never in the way.** The pages pass the promises without awaiting them, and the client components `use` them inside a `Suspense`. A dead app therefore costs at most a timeout in its own line, never the page. Open is never disabled by either answer.
 
 ## Open with
 
