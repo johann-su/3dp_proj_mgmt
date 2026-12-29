@@ -25,7 +25,7 @@ test("parsePrintablesUrl rejects non-printables or non-model URLs", () => {
 });
 
 test("importFromPrintables imports .scad from otherFiles and skips unknown types", async (t) => {
-  // Parametric OpenSCAD sources live in Printables' "other files" group and download anonymously like stls; anything outside MODEL_EXTENSIONS (.zip here) is skipped. Documents the extension gate that makes .scad import work with no importer-specific code.
+  // Parametric OpenSCAD sources live in Printables' "other files" group and download anonymously like stls; anything outside ACCEPTED_MODEL_EXTENSIONS (.zip here) is skipped. Documents the extension gate that makes .scad import work with no importer-specific code.
   const print = {
     name: "Servo Horn",
     description: "d",
@@ -117,7 +117,11 @@ test("listPrintablesUpstreamFiles maps files to ids + modified tokens for sync",
     tags: [],
     category: null,
     images: [],
-    stls: [{ id: "49068", name: "benchy.3mf", fileSize: 10, modified: "2020-11-26T12:50:39+00:00" }],
+    stls: [
+      { id: "49068", name: "benchy.3mf", fileSize: 10, modified: "2020-11-26T12:50:39+00:00" },
+      // Imported as the .3mf it is converted to, but listed (and matched) by its upstream id like any other file.
+      { id: "49069", name: "benchy-hull.stl", fileSize: 10, modified: null },
+    ],
     slas: null,
     otherFiles: [
       { id: "7", name: "box.scad", fileSize: 5, modified: null },
@@ -129,6 +133,7 @@ test("listPrintablesUpstreamFiles maps files to ids + modified tokens for sync",
     files.map((f) => [f.sourceFileId, f.filename, f.modifiedAt, f.fileType]),
     [
       ["file:49068", "benchy.3mf", "2020-11-26T12:50:39+00:00", "stl"],
+      ["file:49069", "benchy-hull.stl", null, "stl"],
       ["file:7", "box.scad", null, "other_file"],
     ],
   );

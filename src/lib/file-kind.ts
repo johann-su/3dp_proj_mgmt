@@ -1,7 +1,10 @@
 // Pure filename/extension logic, split out from s3.ts so it can be unit tested without pulling in the S3 client (which reads env vars at import time — see AGENTS.md's testing conventions).
 
-// 3mf is the primary format: a container with embedded metadata/images, which keeps the upload UI and ingestion simple (stl support was deliberately removed). step exists for the Onshape integration, whose exports are STEP files. scad is parametric OpenSCAD source — customized .3mf variants are rendered from it via the openscad service (see AGENTS.md).
+// 3mf is the primary format: a container with embedded metadata/images, which keeps the upload UI and ingestion simple (.stl is accepted but never stored: it is wrapped in a .3mf on the way in, see CONVERTED_MODEL_EXTENSIONS). step exists for the Onshape integration, whose exports are STEP files. scad is parametric OpenSCAD source — customized .3mf variants are rendered from it via the openscad service (see AGENTS.md).
 export const MODEL_EXTENSIONS = [".3mf", ".step", ".stp", ".scad"];
+// Model files converted on the way in, never stored as they are: an .stl is wrapped in a .3mf (see @/lib/stl-to-3mf) by stageIncoming in @/lib/storage. Every upload and import path accepts them; everything that looks at stored files keeps using MODEL_EXTENSIONS.
+export const CONVERTED_MODEL_EXTENSIONS = [".stl"];
+export const ACCEPTED_MODEL_EXTENSIONS = [...MODEL_EXTENSIONS, ...CONVERTED_MODEL_EXTENSIONS];
 export const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
 // Optional documents attached to a model (build instructions, manual, …)
 export const PDF_EXTENSIONS = [".pdf"];
@@ -45,6 +48,22 @@ export function fileKindForFilename(
   const ext = fileExtension(filename);
   for (const kind of ["model", "image", "pdf", "video"] as const) {
     if (allowedExtensions(kind).includes(ext)) return kind;
+  }
+  return null;
+}
+
+// What an upload or import may send for a kind: the stored extensions plus the ones converted on the way in (CONVERTED_MODEL_EXTENSIONS).
+export function acceptedExtensions(kind: "model" | "image" | "pdf" | "video") {
+  return kind === "model" ? ACCEPTED_MODEL_EXTENSIONS : allowedExtensions(kind);
+}
+
+// fileKindForFilename for a file on its way in, before stageIncoming converts it: an .stl is a model file.
+export function incomingKindForFilename(
+  filename: string,
+): "model" | "image" | "pdf" | "video" | null {
+  const ext = fileExtension(filename);
+  for (const kind of ["model", "image", "pdf", "video"] as const) {
+    if (acceptedExtensions(kind).includes(ext)) return kind;
   }
   return null;
 }

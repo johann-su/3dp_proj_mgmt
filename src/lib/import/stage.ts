@@ -1,6 +1,7 @@
 // Downloads an imported project's remote assets and stages them in S3 ("uploads/…" keys, same shape as browser uploads). Shared by the one-shot import route (POST /api/import) and the background collection import job.
 
-import { stageBuffer, stageStream } from "@/lib/storage";
+import { stageBuffer, stageIncoming, stageStream } from "@/lib/storage";
+import { isStlFilename, MAX_STL_BYTES, StlError } from "@/lib/stl-to-3mf";
 import { normalizeThreeMf } from "@/lib/threemf-normalize";
 import {
   fileExtension,
@@ -89,7 +90,9 @@ export async function stageImportedAssets(
         warnings.push(`Download failed for ${asset.filename} (${res.status})`);
         continue;
       }
-      const maxBytes = MAX_FILE_BYTES[asset.kind];
+      // An .stl is converted to a .3mf in memory (stageIncoming), under its own, lower limit.
+      const stl = asset.kind === "model" && isStlFilename(asset.filename);
+      const maxBytes = stl ? MAX_STL_BYTES : MAX_FILE_BYTES[asset.kind];
       const contentLength = Number(res.headers.get("content-length") ?? 0);
       if (contentLength > maxBytes) {
         warnings.push(`${asset.filename} is too large, skipped`);
@@ -118,14 +121,25 @@ export async function stageImportedAssets(
         CONTENT_TYPES[ext] ??
         res.headers.get("content-type")?.split(";")[0] ??
         "application/octet-stream";
-      // Onshape 3MF exports come in meters centered on the origin, which desktop slicers and the estimate service can't handle — normalize to millimeters on the plate before storing.
-      const staged = asset.onshapeElementId
-        ? await stageBuffer(
-            asset.filename,
-            normalizeThreeMf(new Uint8Array(await res.arrayBuffer())),
-            contentType,
-          )
-        : await stageStream(asset.filename, res.body, contentType);
+      // Onshape 3MF exports come in meters centered on the origin, which desktop slicers and the estimate service can't handle — normalize to millimeters on the plate before storing. An .stl (Printables) is wrapped in a .3mf and staged under that name; the file keeps its upstream sourceFileId, so source sync still matches it.
+      let staged;
+      if (asset.onshapeElementId) {
+        staged = await stageBuffer(
+          asset.filename,
+          normalizeThreeMf(new Uint8Array(await res.arrayBuffer())),
+          contentType,
+        );
+      } else if (stl) {
+        try {
+          staged = await stageIncoming(asset.filename, res.body, contentType, contentLength || undefined);
+        } catch (err) {
+          if (!(err instanceof StlError)) throw err;
+          warnings.push(`${asset.filename} was skipped: ${err.message}`);
+          continue;
+        }
+      } else {
+        staged = await stageStream(asset.filename, res.body, contentType);
+      }
       files.push({
         ...staged,
         kind: asset.kind,

@@ -1,7 +1,7 @@
 // Printables importer — uses the same public GraphQL API the printables.com SPA talks to. Metadata and download links are available anonymously.
 
 import { htmlishToMarkdown } from "@/lib/html";
-import { MODEL_EXTENSIONS, fileExtension } from "@/lib/file-kind";
+import { ACCEPTED_MODEL_EXTENSIONS, fileExtension } from "@/lib/file-kind";
 import {
   ImportError,
   IMPORT_CONFIRM_FILE_THRESHOLD,
@@ -131,7 +131,7 @@ export function listPrintablesUpstreamFiles(
   ];
   return fileGroups.flatMap(([files, fileType]) =>
     (files ?? [])
-      .filter((f) => MODEL_EXTENSIONS.includes(fileExtension(f.name)))
+      .filter((f) => ACCEPTED_MODEL_EXTENSIONS.includes(fileExtension(f.name)))
       .map((f) => ({
         fileId: f.id,
         fileType,
@@ -182,7 +182,7 @@ export async function importFromPrintables(
   ];
   const modelFiles = fileGroups.flatMap(([files, fileType]) =>
     (files ?? [])
-      .filter((f) => MODEL_EXTENSIONS.includes(fileExtension(f.name)))
+      .filter((f) => ACCEPTED_MODEL_EXTENSIONS.includes(fileExtension(f.name)))
       .map((f) => ({ file: f, fileType })),
   );
 

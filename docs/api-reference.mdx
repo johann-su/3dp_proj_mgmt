@@ -73,7 +73,7 @@ Creating a model is two steps — stage the files, then reference them:
 KEY=pv_…
 API=https://models.example.com/api/v1
 
-# 1. Stage each file; the extension decides its kind (.3mf/.step/.scad, images, .pdf, videos)
+# 1. Stage each file; the extension decides its kind (.3mf/.stl/.step/.scad, images, .pdf, videos)
 UPLOAD=$(curl -s -H "Authorization: Bearer $KEY" --data-binary @bracket.3mf \
   "$API/uploads?filename=bracket.3mf" | jq -r .upload)
 
@@ -83,7 +83,7 @@ curl -s -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   "$API/models"
 ```
 
-An upload handle is valid for 24 hours and only for the key's own user. A `.3mf` is queued for [print estimates](/features/slicing) like a browser upload unless its attachment says `"slice": false`. Models created or edited through the API are [versioned](/features/versioning) and attributed to the key's user exactly like edits in the app.
+An `.stl` is [converted to a `.3mf`](/features/models#stl-files) while it is staged (up to 256 MB, else `413`; an unreadable one is `400`), and the response's `filename` is then the `.3mf` name. An upload handle is valid for 24 hours and only for the key's own user. A `.3mf` is queued for [print estimates](/features/slicing) like a browser upload unless its attachment says `"slice": false`. Models created or edited through the API are [versioned](/features/versioning) and attributed to the key's user exactly like edits in the app.
 
 Not covered yet: restoring from the trash, version history, collection create/edit, the customizer, and importing from MakerWorld/Printables/Onshape — those stay in the app (or its internal routes below) for now. Deletions don't show up in `updatedSince` listings; poll a model by id if you need to notice one.
 
@@ -106,17 +106,18 @@ All authentication is delegated to [Better Auth](https://www.better-auth.com/), 
 
 ### `POST /api/upload`
 
-Stages a single uploaded file into S3 under an unguessable `uploads/…` key and returns a descriptor. This is the first half of the create/edit flow — the returned `key` is later committed to a model by a server action. The upload is **streamed**, so large `.3mf` files never buffer in memory.
+Stages a single uploaded file into S3 under an unguessable `uploads/…` key and returns a descriptor. This is the first half of the create/edit flow — the returned `key` is later committed to a model by a server action. The upload is **streamed**, so large `.3mf` files never buffer in memory. An `.stl` is the exception: it is read whole (up to 256 MB), [converted to a `.3mf`](/features/models#stl-files) and staged under the `.3mf` name, which the response's `filename` then carries.
 
-- **Query params** — `filename` (required) and `kind` (required, one of `model` | `image` | `pdf`).
+- **Query params** — `filename` (required) and `kind` (required, one of `model` | `image` | `pdf` | `video`).
 - **Body** — the raw file bytes.
 - The extension must be allowed for the `kind` (e.g. an image `kind` rejects a `.3mf`); the served content type is derived from the extension, never the request header.
 
 | Status | Meaning |
 |---|---|
 | `200` | `{ key, filename, size, contentType, kind }` |
-| `400` | Missing `filename`/`kind`, a disallowed extension, or an empty body |
+| `400` | Missing `filename`/`kind`, a disallowed extension, an empty body, or an `.stl` that isn't a readable STL |
 | `401` | Not signed in |
+| `413` | An `.stl` over 256 MB |
 
 ### `GET /api/uploads/preview?key=<key>`
 
