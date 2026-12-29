@@ -16,19 +16,45 @@ Apps are registered by an **admin** and run wherever they are hosted (a public s
 
 ## Adding an app
 
-Go to **Settings → Apps** (admins only; it isn't in the Settings menu for other accounts). If your instance has no admin yet, set `INITIAL_ADMIN_EMAIL` to your account's email and open Settings again: see [User roles](/roles#bootstrapping-the-first-admin). Then fill in:
+Go to **Settings → Apps** (admins only; it isn't in the Settings menu for other accounts). If your instance has no admin yet, set `INITIAL_ADMIN_EMAIL` to your account's email and open Settings again: see [User roles](/roles#bootstrapping-the-first-admin).
+
+Only add apps you trust with your files: opening a file in an app sends that file to it. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
+
+### Installing from a manifest
+
+If the app publishes a manifest, paste the app's address under **Install an app** and choose **Look up**. Print Vault reads `print-vault-app.json` from the app's folder, or from `/.well-known/` on its site. You can also paste the manifest's own address. Before anything is stored, you see:
+
+- the app's name, the site it runs on, its licence and a link to its source, when it states them;
+- what it will be able to do, in plain words. **Required** permissions come with the app. **Optional** ones you can decline, and the app then works without them;
+- the URLs it will use, under **Technical details**.
+
+**Install** stores exactly the version you reviewed. If the manifest changes between the review and the click, the install is refused and you review again.
+
+An installed app doesn't follow changes to its manifest on its own. **Check for update** shows what the current manifest would change. Anything that widens what it may do (a new permission, a new file type) is listed under **Needs your approval**; wording and URL changes on the same site are listed below it. **Update** applies it. The same dialog lets you change the optional permissions later.
+
+### Permissions
+
+| Permission | What the app may do |
+|---|---|
+| `open-files` | Receive the files members open in it, of the types it names, one at a time, through a link that works for 10 minutes |
+| `create-models` | Create new models, owned by the member who opened it, and save new versions of those |
+| `save-versions` | Add files and save new versions on the models members open it from |
+
+Print Vault enforces these: a save the app isn't allowed is refused, and a launch it can't save from gets no save link. Whatever is approved, everything happens as the member who opened the app and only after they click, and no app can delete, trash or share anything. `read-catalog` (searching and reading the catalog while open) is reserved and not offered yet: an app that requires it can't be installed.
+
+### Adding an app manually
+
+For apps without a manifest, fill in **Add an app manually**:
 
 - **Name** and **Description**, shown on the Apps page.
 - **Start URL**: behind the **Open** button on the Apps page. Its only placeholder is `{returnUrl}`. Leave it empty if the app only works on a file.
 - **Open-a-file URL**: behind "Open in *name*" on matching model files. It must contain `{fileUrl}`. Leave it empty if the app doesn't take a file.
 - **Opens**: the model file types that offer the app (`.3mf`, `.step`, `.stp`, `.scad`), when it has an open-a-file URL.
 
-Both URLs must be on the same site. **Start from** fills in a preset:
+Both URLs must be on the same site. The form shows what the app will be able to do, which follows from the URLs: an open-a-file URL is `open-files`, `{returnUrl}` in it adds `create-models` and `save-versions`, and `{returnUrl}` in the start URL adds `create-models`. **Start from** fills in a preset:
 
 - **[ScanRuler](https://github.com/CNCKitchen/scanruler)**: measure scans, repair meshes, reverse engineer to STEP. It starts empty or opens a `.3mf`/STEP file. It can't save back, so add what you export as a file or a new model. Point it at your own deployment if you self-host it.
 - **[TrailPrint3D](https://trailprint3d.com)**: turns a GPX track or a map area into a terrain model. It is a start link only. Export **3MF** (the catalog doesn't store STL) and add it with **New model**.
-
-Only add apps you trust with your files: opening a file in an app sends that file to it. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
 
 ### URL placeholders
 
@@ -47,7 +73,7 @@ For example, an editor that does both: start URL `https://editor.example.com/#sa
 
 ## What a member sees
 
-**Apps** is always in the sidebar. Until an admin adds one, the page explains how. Each card shows what the app does, the file types it opens, and an **Open** button if it can start without a file. An app that saves back starts with a fresh link each time. Its first save creates a model owned by you, which you'll find under **My Models**.
+**Apps** is always in the sidebar. Until an admin adds one, the page explains how. Each card shows what the app does, what it is allowed to do (create models, save versions), the file types it opens, and an **Open** button if it can start without a file. An app that saves back starts with a fresh link each time. Its first save creates a model owned by you, which you'll find under **My Models**.
 
 On a model page, each matching file's download menu lists the apps that open it, under **Open in**, next to the slicers. Apps are not offered on [public share pages](/features/sharing).
 
@@ -62,6 +88,33 @@ const params = new URLSearchParams(location.hash.slice(1)); // or location.searc
 const fileUrl = params.get("open");  // your {fileUrl}, when opened from a file
 let returnUrl = params.get("save");  // your {returnUrl}, when saving is enabled
 ```
+
+### Publishing a manifest
+
+Publish `print-vault-app.json` next to your app's page (or at `/.well-known/print-vault-app.json` on its site), so admins install your app by pasting its address:
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "My editor",
+  "description": "Design parts in the browser. Your first save creates a model.",
+  "contract": 1,
+  "start": { "url": "./#save={returnUrl}" },
+  "open": { "url": "./#open={fileUrl}&save={returnUrl}", "extensions": [".scad", ".3mf"] },
+  "permissions": ["open-files", "create-models"],
+  "optionalPermissions": ["save-versions"],
+  "license": "MIT",
+  "source": "https://github.com/you/my-editor",
+  "homepage": "https://my-editor.example"
+}
+```
+
+- **URLs are relative to the manifest**, like a web app manifest's `start_url`, and must stay on its site. With `./` the same file works wherever your app is deployed, so a self-hosted copy describes itself. A manifest that points elsewhere is refused.
+- **`start`** (no file; its only placeholder is `{returnUrl}`) and **`open`** (must contain `{fileUrl}`, and lists the `extensions` it opens) are each optional. The [placeholders](#url-placeholders) are the same as in the form.
+- **Permissions must match the URLs.** `open` needs `open-files` as a required permission. `{returnUrl}` in `start` needs `create-models`, and in `open` needs `create-models` or `save-versions`, each required or optional. Declaring a permission no URL uses is refused, so admins never approve something that does nothing.
+- **Optional permissions can be declined.** Your app then gets no `{returnUrl}` for a launch it can't save from, and `modes` in `GET {returnUrl}` lists only what it may do. Read it rather than assuming.
+- **`contract`** names the save-back version your app speaks, and is required when any URL hands out `{returnUrl}`. Unknown fields are ignored, so the format can grow within `manifestVersion` 1.
+- Changing your manifest doesn't change installed copies: admins see the difference under **Check for update** and approve anything that widens access.
 
 ### 1. Fetch the file (when opened from a file)
 
@@ -126,7 +179,7 @@ Errors are JSON `{ "version": 1, "error": "…", "code": "…" }`, readable from
 |---|---|
 | `400` | Missing or unsupported `filename`, bad `mode`, empty body, or `new`/`replace` with a file that isn't a model file |
 | `401` | The `returnUrl` is invalid or expired, or the member's account is gone. Open the app from the catalog again |
-| `403` | An admin disabled the app or turned saving off |
+| `403` | An admin disabled the app or turned saving off, or this save needs a permission that wasn't approved (for example `save-versions` to change a model that existed before) |
 | `404` | The model was deleted or moved to the trash |
 | `409` | Nothing to save into yet (use `mode=new`), nothing left to replace, or this launch already created a model (the response carries `model` and a `returnUrl` to continue with) |
 | `413` | The file is larger than the limit for its kind (`maxBytes`) |

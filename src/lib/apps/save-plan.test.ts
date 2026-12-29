@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowedModes, planSave } from "@/lib/apps/save-plan";
+import { allowedModes, planSave, requiredPermission } from "@/lib/apps/save-plan";
 
 const startGrant = { modelId: null, fileId: null };
 const fileGrant = { modelId: "model-1", fileId: "file-1" };
@@ -56,12 +56,36 @@ test("an app opened from a file may create one new model of its own", () => {
   assert.equal(planSave(fileGrant, { modelId: "made-1", fileId: "x" }, "new").action, "refuse");
 });
 
+const ALL = ["open-files", "create-models", "save-versions"] as const;
+
 test("allowedModes reports what a save would accept right now", () => {
-  assert.deepEqual(allowedModes(startGrant, null, false), ["new"]);
-  assert.deepEqual(allowedModes(startGrant, { modelId: "made-1", fileId: "f" }, true), [
+  assert.deepEqual(allowedModes(startGrant, null, false, ALL), ["new"]);
+  assert.deepEqual(allowedModes(startGrant, { modelId: "made-1", fileId: "f" }, true, ALL), [
     "add",
     "replace",
   ]);
   // The replace target is gone from the model.
-  assert.deepEqual(allowedModes(fileGrant, null, false), ["new", "add"]);
+  assert.deepEqual(allowedModes(fileGrant, null, false, ALL), ["new", "add"]);
+});
+
+// Touching a model that existed before the launch is save-versions; creating, and saving into what this launch created, is create-models.
+test("each save needs the permission for what it touches", () => {
+  const made = { modelId: "made-1", fileId: "f" };
+  assert.equal(requiredPermission(planSave(startGrant, null, "new"), null), "create-models");
+  assert.equal(requiredPermission(planSave(startGrant, made, "replace"), made), "create-models");
+  assert.equal(requiredPermission(planSave(fileGrant, null, "replace"), null), "save-versions");
+  assert.equal(requiredPermission(planSave(fileGrant, null, "add"), null), "save-versions");
+  // A refusal writes nothing, so it needs nothing.
+  assert.equal(requiredPermission(planSave(startGrant, null, "add"), null), null);
+});
+
+// An admin approved the app to open files and create models, but not to change existing ones: from a file it may only make a new model.
+test("modes follow the approved permissions", () => {
+  assert.deepEqual(allowedModes(fileGrant, null, true, ["open-files", "create-models"]), ["new"]);
+  assert.deepEqual(allowedModes(fileGrant, null, true, ["open-files", "save-versions"]), ["add", "replace"]);
+  // Its own model stays editable with create-models alone.
+  assert.deepEqual(allowedModes(startGrant, { modelId: "made-1", fileId: "f" }, true, ["create-models"]), [
+    "add",
+    "replace",
+  ]);
 });

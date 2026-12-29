@@ -13,7 +13,8 @@ import {
   type ReturnGrant,
 } from "@/lib/apps/return-grant";
 import { APPS_CONTRACT_VERSION, parseReturnRequest } from "@/lib/apps/return-request";
-import { allowedModes, planSave, type LaunchRecord } from "@/lib/apps/save-plan";
+import { allowedModes, planSave, requiredPermission, type LaunchRecord } from "@/lib/apps/save-plan";
+import { APP_PERMISSIONS, grantedPermissions, launchCanSave, type AppPermission } from "@/lib/apps/permissions";
 import { launchSavesBack } from "@/lib/apps/template";
 import {
   contentTypeForFilename,
@@ -49,6 +50,7 @@ type AppRow = {
   urlTemplate: string | null;
   origin: string;
   enabled: boolean;
+  permissions: string[];
 };
 
 type Context = { grant: ReturnGrant | null; app: AppRow | null };
@@ -66,6 +68,7 @@ async function loadContext(token: string): Promise<Context> {
         urlTemplate: true,
         origin: true,
         enabled: true,
+        permissions: true,
       },
     })) ?? null;
   return { grant, app };
@@ -89,7 +92,12 @@ function json(body: Record<string, unknown>, status: number, cors: Record<string
 
 type Refusal = { status: number; code: string; error: string };
 
-type Checked = { grant: ReturnGrant; app: AppRow; actor: { id: string; role: string } };
+type Checked = {
+  grant: ReturnGrant;
+  app: AppRow;
+  actor: { id: string; role: string };
+  permissions: AppPermission[];
+};
 
 async function checkGrant(ctx: Context): Promise<Checked | Refusal> {
   const { grant, app } = ctx;
@@ -100,7 +108,8 @@ async function checkGrant(ctx: Context): Promise<Checked | Refusal> {
       error: "This return link is invalid or has expired — open the app from the catalog again",
     };
   }
-  if (!app?.enabled || !launchSavesBack(app, grant.kind)) {
+  const permissions = grantedPermissions(app?.permissions);
+  if (!app?.enabled || !launchSavesBack(app, grant.kind) || !launchCanSave(grant.kind, permissions)) {
     return {
       status: 403,
       code: "forbidden",
@@ -114,7 +123,18 @@ async function checkGrant(ctx: Context): Promise<Checked | Refusal> {
   if (!actor) {
     return { status: 401, code: "unauthorized", error: "The account that opened this app is gone" };
   }
-  return { grant, app, actor };
+  return { grant, app, actor, permissions };
+}
+
+// The approved permission a planned save needs, checked before anything is written (see requiredPermission).
+function forbidden(plan: ReturnType<typeof planSave>, launch: LaunchRecord, permissions: readonly AppPermission[]): Refusal | null {
+  const needed = requiredPermission(plan, launch);
+  if (!needed || permissions.includes(needed)) return null;
+  return {
+    status: 403,
+    code: "forbidden",
+    error: `This app isn't allowed to do that here: it needs the "${needed}" permission (${APP_PERMISSIONS[needed].label.toLowerCase()}), which an admin hasn't approved`,
+  };
 }
 
 async function liveModel(id: string) {
@@ -179,7 +199,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   if ("status" in checked) {
     return json({ error: checked.error, code: checked.code }, checked.status, cors);
   }
-  const { grant, app } = checked;
+  const { grant, app, permissions } = checked;
 
   const launch = await readLaunch(grant.launchId);
   const modelId = grant.modelId ?? (launch?.modelId || null);
@@ -197,7 +217,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       model: model ? modelInfo(model) : null,
       // What mode=replace would swap out.
       file,
-      modes: allowedModes(grant, launch, file !== null),
+      modes: allowedModes(grant, launch, file !== null, permissions),
       expiresAt: new Date(grant.exp * 1000).toISOString(),
       accepts: {
         model: MODEL_EXTENSIONS,
@@ -220,7 +240,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const checked = await checkGrant(ctx);
   if ("status" in checked) return refuse(checked.status, checked.code, checked.error);
-  const { grant, app, actor } = checked;
+  const { grant, app, actor, permissions } = checked;
 
   const parsed = parseReturnRequest(req.nextUrl.searchParams);
   if (!parsed.ok) return refuse(400, "invalid_request", parsed.error);
@@ -241,6 +261,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   const launch = await readLaunch(grant.launchId);
   const plan = planSave(grant, launch, mode);
   if (plan.action === "refuse") return conflict(plan);
+  const denied = forbidden(plan, launch, permissions);
+  if (denied) return refuse(denied.status, denied.code, denied.error);
 
   // Check the target before reading the body, so an app doesn't upload a large file into a refusal.
   let model: { id: string; title: string } | null = null;

@@ -1,15 +1,24 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { apps } from "@/db/schema";
 import { getSession } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import { isAdmin } from "@/lib/roles";
 import { checkAppConfig, type AppConfigInput } from "@/lib/apps/template";
+import { derivePermissions, grantedPermissions, type AppPermission } from "@/lib/apps/permissions";
+import {
+  approvedPermissions,
+  diffManifests,
+  parseManifest,
+  type ManifestDiff,
+  type ParsedManifest,
+} from "@/lib/apps/manifest";
+import { fetchManifest } from "@/lib/apps/manifest-fetch";
 
-// Settings → Apps. Admin-only, because registering an app sends it the catalog's files and, with {returnUrl}, lets it create and write to models. The operator is the reviewer here, the role Printables' staff play for their directory. See docs/architecture/apps.md.
+// Settings → Apps. Admin-only, because registering an app sends it the catalog's files and, with {returnUrl}, lets it create and write models. The operator is the reviewer here, the role Printables' staff play for their directory. Apps come in two kinds: installed from a manifest the app publishes (the admin approves its permissions; see src/lib/apps/manifest.ts), or added manually through the form (permissions derived from the URLs). See docs/architecture/apps.md.
 
 // The settings form's fields, as typed; checkAppConfig parses and validates them (the same check the form runs live).
 export type AppInput = AppConfigInput & { enabled: boolean };
@@ -24,11 +33,24 @@ async function requireAdmin(): Promise<{ userId: string } | { error: string }> {
   return { userId: session.user.id };
 }
 
+function refresh() {
+  revalidatePath("/settings/apps");
+  revalidatePath("/apps");
+}
+
 function validate(input: AppInput) {
   const checked = checkAppConfig(input);
   if (!checked.ok) return { error: checked.error } as const;
-  return { values: { ...checked.config, enabled: input.enabled === true } } as const;
+  return {
+    values: {
+      ...checked.config,
+      permissions: derivePermissions(checked.config),
+      enabled: input.enabled === true,
+    },
+  } as const;
 }
+
+// --- Manually added apps ------------------------------------------------------
 
 export async function createApp(input: AppInput): Promise<{ error?: string }> {
   const admin = await requireAdmin();
@@ -41,14 +63,14 @@ export async function createApp(input: AppInput): Promise<{ error?: string }> {
     .values({ ...result.values, createdBy: admin.userId })
     .returning({ id: apps.id });
   logger.info(
-    { appId: row.id, origin: result.values.origin, userId: admin.userId },
+    { appId: row.id, origin: result.values.origin, permissions: result.values.permissions, userId: admin.userId },
     "App registered",
   );
-  revalidatePath("/settings/apps");
-  revalidatePath("/apps");
+  refresh();
   return {};
 }
 
+// Edits a manually added app. An app installed from a manifest takes its URLs from the approved manifest, so it changes only through an update (applyAppUpdate).
 export async function updateApp(id: string, input: AppInput): Promise<{ error?: string }> {
   const admin = await requireAdmin();
   if ("error" in admin) return admin;
@@ -59,19 +81,36 @@ export async function updateApp(id: string, input: AppInput): Promise<{ error?: 
   const updated = await db
     .update(apps)
     .set({ ...result.values, updatedAt: new Date() })
-    .where(eq(apps.id, id))
+    .where(and(eq(apps.id, id), isNull(apps.manifestUrl)))
     .returning({ id: apps.id });
   if (updated.length === 0) return { error: "App not found" };
   logger.info(
-    { appId: id, origin: result.values.origin, enabled: result.values.enabled, userId: admin.userId },
+    { appId: id, origin: result.values.origin, permissions: result.values.permissions, userId: admin.userId },
     "App updated",
   );
-  revalidatePath("/settings/apps");
-  revalidatePath("/apps");
+  refresh();
   return {};
 }
 
-// Deleting, like disabling, voids every save-back grant the app holds: the return route looks the app up on each request. Models it created stay; their launch records lose the app reference.
+// --- Both kinds ------------------------------------------------------------------
+
+// Disabling voids every save-back grant the app holds, at once: the return route looks the app up on each request.
+export async function setAppEnabled(id: string, enabled: boolean): Promise<{ error?: string }> {
+  const admin = await requireAdmin();
+  if ("error" in admin) return admin;
+  if (!UUID_RE.test(id)) return { error: "App not found" };
+  const updated = await db
+    .update(apps)
+    .set({ enabled: enabled === true, updatedAt: new Date() })
+    .where(eq(apps.id, id))
+    .returning({ id: apps.id });
+  if (updated.length === 0) return { error: "App not found" };
+  logger.info({ appId: id, enabled, userId: admin.userId }, enabled ? "App enabled" : "App disabled");
+  refresh();
+  return {};
+}
+
+// Deleting, like disabling, voids every save-back grant the app holds. Models it created stay; their launch records lose the app reference.
 export async function deleteApp(id: string): Promise<{ error?: string }> {
   const admin = await requireAdmin();
   if ("error" in admin) return admin;
@@ -80,7 +119,162 @@ export async function deleteApp(id: string): Promise<{ error?: string }> {
   const deleted = await db.delete(apps).where(eq(apps.id, id)).returning({ id: apps.id });
   if (deleted.length === 0) return { error: "App not found" };
   logger.info({ appId: id, userId: admin.userId }, "App removed");
-  revalidatePath("/settings/apps");
-  revalidatePath("/apps");
+  refresh();
+  return {};
+}
+
+// --- Installed from a manifest ---------------------------------------------------
+
+// What the admin reviews before installing or updating. `digest` pins the exact bytes: installing re-fetches the manifest and refuses if it changed in between, so what gets stored is what was shown.
+export type ManifestReview = {
+  manifest: ParsedManifest;
+  digest: string;
+  // On an update: what changes against the approved version, the optional permissions approved so far, and whether the file is byte-for-byte the approved one.
+  diff?: ManifestDiff;
+  approvedOptional?: AppPermission[];
+  unchanged?: boolean;
+};
+
+async function loadManifest(
+  url: string,
+): Promise<{ manifest: ParsedManifest; digest: string; raw: Record<string, unknown> } | { error: string }> {
+  const fetched = await fetchManifest(url);
+  if ("error" in fetched) return fetched;
+  const parsed = parseManifest(fetched.text, fetched.url);
+  if (!parsed.ok) return { error: `${fetched.url}: ${parsed.error}` };
+  return { manifest: parsed.value, digest: fetched.digest, raw: JSON.parse(fetched.text) };
+}
+
+export async function previewAppManifest(url: string): Promise<ManifestReview | { error: string }> {
+  const admin = await requireAdmin();
+  if ("error" in admin) return admin;
+  const loaded = await loadManifest(url);
+  if ("error" in loaded) return loaded;
+  const existing = await db.query.apps.findFirst({
+    where: eq(apps.manifestUrl, loaded.manifest.manifestUrl),
+    columns: { name: true },
+  });
+  if (existing) {
+    return { error: `${existing.name} is already installed from this manifest — use Check for update on it` };
+  }
+  return { manifest: loaded.manifest, digest: loaded.digest };
+}
+
+export async function installAppFromManifest(input: {
+  manifestUrl: string;
+  digest: string;
+  optional: string[];
+}): Promise<{ error?: string }> {
+  const admin = await requireAdmin();
+  if ("error" in admin) return admin;
+  const loaded = await loadManifest(input.manifestUrl);
+  if ("error" in loaded) return loaded;
+  if (loaded.digest !== input.digest) {
+    return { error: "The manifest changed since you reviewed it. Look it up again and review the new version." };
+  }
+  const m = loaded.manifest;
+  const existing = await db.query.apps.findFirst({
+    where: eq(apps.manifestUrl, m.manifestUrl),
+    columns: { id: true },
+  });
+  if (existing) return { error: "This app is already installed" };
+
+  const permissions = approvedPermissions(m, input.optional ?? []);
+  const [row] = await db
+    .insert(apps)
+    .values({
+      name: m.name,
+      description: m.description,
+      startUrlTemplate: m.startUrlTemplate,
+      urlTemplate: m.urlTemplate,
+      origin: m.origin,
+      extensions: m.extensions,
+      permissions,
+      manifestUrl: m.manifestUrl,
+      manifest: loaded.raw,
+      manifestDigest: loaded.digest,
+      enabled: true,
+      createdBy: admin.userId,
+    })
+    .returning({ id: apps.id });
+  logger.info(
+    { appId: row.id, manifestUrl: m.manifestUrl, permissions, userId: admin.userId },
+    "App installed from a manifest",
+  );
+  refresh();
+  return {};
+}
+
+// The approved manifest, re-read from the stored copy and parsed against the stored URL, so it compares like-for-like with a fresh fetch.
+function approvedManifest(app: {
+  manifest: Record<string, unknown> | null;
+  manifestUrl: string | null;
+}): ParsedManifest | null {
+  if (!app.manifest || !app.manifestUrl) return null;
+  const parsed = parseManifest(JSON.stringify(app.manifest), app.manifestUrl);
+  return parsed.ok ? parsed.value : null;
+}
+
+export async function checkAppUpdate(id: string): Promise<ManifestReview | { error: string }> {
+  const admin = await requireAdmin();
+  if ("error" in admin) return admin;
+  if (!UUID_RE.test(id)) return { error: "App not found" };
+  const app = await db.query.apps.findFirst({ where: eq(apps.id, id) });
+  if (!app?.manifestUrl) return { error: "App not found" };
+
+  const loaded = await loadManifest(app.manifestUrl);
+  if ("error" in loaded) return loaded;
+  const approved = approvedManifest(app);
+  const granted = grantedPermissions(app.permissions);
+  return {
+    manifest: loaded.manifest,
+    digest: loaded.digest,
+    unchanged: loaded.digest === app.manifestDigest,
+    diff: approved
+      ? diffManifests(approved, granted, loaded.manifest)
+      : { wider: [], other: ["The approved copy couldn't be read, so review everything"] },
+    approvedOptional: granted.filter((p) => loaded.manifest.optional.includes(p)),
+  };
+}
+
+// Applies a reviewed update, or a new choice of optional permissions on the same manifest. Like installing, it re-fetches and requires the reviewed bytes.
+export async function applyAppUpdate(input: {
+  id: string;
+  digest: string;
+  optional: string[];
+}): Promise<{ error?: string }> {
+  const admin = await requireAdmin();
+  if ("error" in admin) return admin;
+  if (!UUID_RE.test(input.id)) return { error: "App not found" };
+  const app = await db.query.apps.findFirst({ where: eq(apps.id, input.id) });
+  if (!app?.manifestUrl) return { error: "App not found" };
+
+  const loaded = await loadManifest(app.manifestUrl);
+  if ("error" in loaded) return loaded;
+  if (loaded.digest !== input.digest) {
+    return { error: "The manifest changed since you reviewed it. Check for an update again." };
+  }
+  const m = loaded.manifest;
+  const permissions = approvedPermissions(m, input.optional ?? []);
+  await db
+    .update(apps)
+    .set({
+      name: m.name,
+      description: m.description,
+      startUrlTemplate: m.startUrlTemplate,
+      urlTemplate: m.urlTemplate,
+      origin: m.origin,
+      extensions: m.extensions,
+      permissions,
+      manifest: loaded.raw,
+      manifestDigest: loaded.digest,
+      updatedAt: new Date(),
+    })
+    .where(eq(apps.id, app.id));
+  logger.info(
+    { appId: app.id, manifestUrl: m.manifestUrl, permissions, userId: admin.userId },
+    "App updated from its manifest",
+  );
+  refresh();
   return {};
 }

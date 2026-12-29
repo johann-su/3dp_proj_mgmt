@@ -19,7 +19,10 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 | Template rules, placeholders, the form check, presets | `src/lib/apps/template.ts` | yes |
 | Save-back grant (sign/verify) | `src/lib/apps/return-grant.ts` | yes (key injected) |
 | Save request parsing (`filename`, `mode`, `title`), contract version | `src/lib/apps/return-request.ts` | yes |
-| What a save does (`planSave`, `allowedModes`) | `src/lib/apps/save-plan.ts` | yes |
+| What a save does (`planSave`, `requiredPermission`, `allowedModes`) | `src/lib/apps/save-plan.ts` | yes |
+| Permission names, manual-app derivation, `launchCanSave` | `src/lib/apps/permissions.ts` | yes |
+| Manifest format, coverage rules, approved set, update diff | `src/lib/apps/manifest.ts` | yes |
+| Manifest fetch (candidates, redirects, size cap, digest) | `src/lib/apps/manifest-fetch.ts` | no |
 | CORS matching | `src/lib/apps/cors.ts` | yes |
 | Registry reads | `src/lib/apps/registry.ts` | no |
 | Launch records (one model per launch) | `src/lib/apps/launches.ts` | no |
@@ -28,17 +31,42 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 | Save-back route | `src/app/api/apps/return/[grant]/route.ts` | — |
 | The writes | `createModelFromFile`, `saveFileToModel` in `src/lib/model-mutations.ts` | — |
 | Apps page | `src/app/apps/` | — |
-| Admin UI | `src/app/settings/apps/` | — |
+| Admin UI (install/review in `manifest-install.tsx`) | `src/app/settings/apps/` | — |
 
 ## Registry
 
-The `apps` table holds a name, a description, a **start URL** (`start_url_template`), an **open URL** (`url_template`), the derived `origin`, `extensions` (model extensions, only with an open URL) and `enabled`. It is **admin-only**, because registering an app sends it the catalog's files (paid content) and, with `{returnUrl}`, lets it create and write models. The admin is the reviewer, the role Printables' staff play. There is no env flag: an instance with no apps has no save-back surface, and its Apps page only shows how to add one.
+The `apps` table holds a name, a description, a **start URL** (`start_url_template`), an **open URL** (`url_template`), the derived `origin`, `extensions` (model extensions, only with an open URL), the approved `permissions`, the manifest columns for apps installed from one (below), and `enabled`. It is **admin-only**, because registering an app sends it the catalog's files (paid content) and, with `{returnUrl}`, lets it create and write models. The admin is the reviewer, the role Printables' staff play. There is no env flag: an instance with no apps has no save-back surface, and its Apps page only shows how to add one.
 
 - **`checkAppConfig` is the single source of truth.** It runs in the settings form (live feedback) and the save action. The launch actions and the save-back route re-check the stored template (`checkStartTemplate` / `checkOpenTemplate` / `launchSavesBack`), so a template that a later rule would reject fails closed.
 - **The two URLs differ in placeholders.** A start URL has no file or model, so `{returnUrl}` is its only placeholder; without it, the app is a plain link. An open URL must take `{fileUrl}`.
 - **One origin per app.** Both URLs must share it, because it is the app's single CORS entry. Placeholders can't touch it: each template is expanded twice with different dummy values and the origins compared. The launch actions refuse an expanded URL on any other origin.
 - **Expansion is a single pass with `encodeURIComponent`.** A model title containing `{returnUrl}` stays literal text.
-- **Save-back is derived per URL** from `{returnUrl}` being in it, not stored as a switch. The grant records which URL handed it out (`kind`), so removing `{returnUrl}` from one URL voids exactly those grants. Disabling or deleting the app voids them all, because the route re-checks the app on every request.
+- **Save-back needs both a URL and a permission.** A URL hands out `{returnUrl}` or doesn't, and the grant records which URL issued it (`kind`), so removing `{returnUrl}` from one URL voids exactly those grants. On top of that, each save needs its permission (see [Permissions](#permissions)). Disabling or deleting the app voids every grant, because the route re-checks the app on every request.
+
+## Manifests
+
+An app's maintainer publishes `print-vault-app.json`, and the admin installs the app by pasting its address (Settings → Apps → Install an app). That is the main path; the form stays for apps without a manifest. The format and the author-facing rules are in [`docs/integrations/apps.mdx`](../integrations/apps.mdx#publishing-a-manifest); what matters for the code:
+
+- **The manifest's site is the app's identity.** URLs inside resolve against the manifest's own URL, so `./` works at any deployment, and they must stay on its origin. Placeholders are swapped for letter-only markers while resolving, because URL parsing percent-encodes braces in a path. The resolved templates then go through the same `checkAppConfig` as the form, so the template rules live in one place. A manifest only its site can publish doubles as the ownership check Printables does with a `.well-known` file.
+- **Lookup** (`manifestCandidates`): a `.json` address is the manifest; otherwise the app's folder first (so subpath deployments work), then `/.well-known/` at the origin root (RFC 8615 allows no other place). An HTML answer counts as "not here": sites answer unknown paths with their shell or sign-in page, often via a redirect.
+- **Fetching** (`manifest-fetch.ts`) runs server-side from admin-only actions. Private and loopback addresses are allowed on purpose, because a self-hosted app on the LAN or localhost is the normal case; the BOM image proxy's private-IP block would rule that out. The fetch is bounded instead: 10 s timeout, 64 KB cap, and redirects followed only within the site (plus the http → https upgrade on the same host). It sends a generic User-Agent that names neither the instance nor the admin.
+- **What gets stored is what was reviewed.** Preview returns the SHA-256 of the bytes, and install or update re-fetches and refuses on a different digest. The row keeps `manifest_url`, the raw approved `manifest`, its `manifest_digest`, and the templates, origin and types derived from it. A manifest app's URLs can't be edited through the form (`updateApp` skips rows with a `manifest_url`), and there is one install per manifest (partial unique index).
+- **Updates are pulled and reviewed, never applied silently.** Check for update re-fetches and `diffManifests` compares the result with the stored copy, parsed again against the stored URL. **Wider** changes (a newly required or newly offered permission, a new file type) need approval. **Other** changes are shown without a warning: wording, licence, URLs (which are on the same site by construction) and narrower access. Applying is the same digest-pinned write as install. The admin also re-chooses the optional permissions there.
+
+## Permissions
+
+`apps.permissions` is the set an admin approved, and every enforcement point reads it through `grantedPermissions` (which drops unknown names, and `read-catalog` while it isn't offered). A permission only counts because something checks it:
+
+| Permission | Checked in |
+|---|---|
+| `open-files` | `listLaunchableApps` (the file menu), `appLaunchUrl` |
+| `create-models` | `appStartUrl` (no `{returnUrl}` without it), the save-back route for `mode=new`, and for add/replace into the model the same launch created |
+| `save-versions` | the save-back route for add/replace on a model that existed before the launch |
+
+- `requiredPermission(plan, launch)` maps a planned save to its permission. The route refuses with 403 before reading the body, and `allowedModes` filters `GET`'s `modes` the same way, so a well-behaved app never offers a save it can't make. A launch that can't make its first save (`launchCanSave`) gets no grant: `{returnUrl}` expands to nothing, and on the Apps page such a start is a plain link.
+- **Manifest apps:** required permissions plus the optional ones ticked (`approvedPermissions`; anything else the client sends is ignored). `parseManifest` refuses a manifest whose URLs and permissions disagree: `open` without required `open-files`, `{returnUrl}` without a permission that can use it, a declared permission nothing uses, or a required one this catalog doesn't offer.
+- **Manual apps:** `derivePermissions` from the URLs, which is exactly what they could do before permissions existed. Migration 0035 backfills existing rows the same way.
+- **Never grantable:** delete or trash, share links, anything owner-gated, user management. An app adds and leaves a history; it never destroys. `read-catalog` is reserved for a launch-scoped read token over the REST API's `models:read`/`files:read`, and only when an app needs it.
 
 ## The Apps page and the sidebar
 
@@ -89,12 +117,16 @@ On click, `appLaunchUrl` (server action):
 ## Deliberately not done (yet)
 
 - **Share pages.** Offering apps there would hand a third-party host a credential for the whole shared model or collection. If wanted, mint a short file token from the share link in a public server action instead.
-- **Install by manifest** (`/.well-known/…` describing name, URLs and types) and a shared registry of known apps: the admin types the URLs today, helped by presets.
+- **App repositories** (Jellyfin-style): a URL listing manifests, installable with one click, with presets moved into a built-in one and entries marked "published by the app" vs "community".
+- **`read-catalog`**: reserved, see [Permissions](#permissions).
 - **Embedded panels** (iframe + postMessage bridge): needs per-request CSP.
 - **OAuth for apps.** The grant covers "save what I make". An app that wants to browse or search the catalog should use the REST API (`/api/v1`), whose OAuth clients are still on the roadmap.
 - **More than one file per save.** Each POST is one file and one version; a model with several parts takes several saves through the chained `returnUrl`.
 
 ## Verifying a change
+
+For manifest work, the isolated setup is the one to use: install from a manifest the app serves (ScadDesigner's `public/print-vault-app.json` under `vite`), decline an optional permission, confirm 403 and the narrowed `modes`, then change the served manifest and walk Check for update → digest mismatch → apply.
+
 
 Unit tests cover templates and the form check, grants, request parsing, the save planner and CORS. The flow needs a running app (`verify` skill) with `STORAGE_BACKEND=filesystem`. **Check whether a dev server is already running first** (it picks up `.env` edits; don't stop one you didn't start).
 

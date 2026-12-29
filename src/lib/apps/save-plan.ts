@@ -2,6 +2,7 @@
 //
 // The rule that needs state: **a launch creates at most one model.** The first `mode=new` creates it and is recorded in app_launches. A repeat `new` (a retry after a dropped connection, or an app that kept the original returnUrl) answers 409 with a returnUrl for the model that launch already made, instead of creating a duplicate. A launch from the Apps page has no model in its grant, so its later add/replace saves find their model through that same record.
 
+import type { AppPermission } from "./permissions";
 import type { ReturnMode } from "./return-request";
 
 // What app_launches holds for this launch: nothing yet, a creation in progress (claimed, model not saved yet), or the model it created and the model file it last saved there.
@@ -66,14 +67,28 @@ export function planSave(
   return { action: "save", modelId, replaceFileId };
 }
 
-// The modes a save would accept right now, for GET {returnUrl}. `fileExists` is whether the replace target is still on the model (only the route can tell).
+// The permission a planned save needs: creating, or saving into a model this launch created, is `create-models`; touching a model that existed before the launch is `save-versions`. Refusals need none (they write nothing).
+export function requiredPermission(plan: SavePlan, launch: LaunchRecord): AppPermission | null {
+  if (plan.action === "refuse") return null;
+  if (plan.action === "create") return "create-models";
+  return launch?.modelId && launch.modelId === plan.modelId ? "create-models" : "save-versions";
+}
+
+// The modes a save would accept right now, for GET {returnUrl}: allowed by the launch's state and by the app's approved permissions. `fileExists` is whether the replace target is still on the model (only the route can tell).
 export function allowedModes(
   grant: { modelId: string | null; fileId: string | null },
   launch: LaunchRecord,
   fileExists: boolean,
+  permissions: readonly AppPermission[],
 ): ReturnMode[] {
   return (["new", "add", "replace"] as const).filter((mode) => {
     const plan = planSave(grant, launch, mode);
-    return plan.action !== "refuse" && (mode !== "replace" || fileExists);
+    const needed = requiredPermission(plan, launch);
+    return (
+      plan.action !== "refuse" &&
+      (mode !== "replace" || fileExists) &&
+      needed !== null &&
+      permissions.includes(needed)
+    );
   });
 }

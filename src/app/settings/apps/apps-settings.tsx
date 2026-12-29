@@ -3,8 +3,19 @@
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Blocks, Pencil, Trash2 } from "lucide-react";
-import { createApp, deleteApp, updateApp, type AppInput } from "./actions";
+import { Blocks, ChevronDown, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import {
+  applyAppUpdate,
+  checkAppUpdate,
+  createApp,
+  deleteApp,
+  setAppEnabled,
+  updateApp,
+  type AppInput,
+  type ManifestReview,
+} from "./actions";
+import { ManifestInstall, ManifestReviewCard, PermissionBadges } from "./manifest-install";
+import { APP_PERMISSIONS, derivePermissions, type AppPermission } from "@/lib/apps/permissions";
 import {
   APP_PLACEHOLDERS,
   APP_PRESETS,
@@ -18,6 +29,8 @@ import { MODEL_EXTENSIONS } from "@/lib/file-kind";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,6 +65,11 @@ export type AppView = {
   enabled: boolean;
   startSavesBack: boolean;
   openSavesBack: boolean;
+  permissions: AppPermission[];
+  // Set when installed from a manifest; such apps change through Check for update, not the form.
+  manifestUrl: string | null;
+  license: string | null;
+  source: string | null;
 };
 
 const EMPTY: AppInput = {
@@ -113,6 +131,11 @@ function AppForm({
   const start = values.startUrl.trim() ? checkStartTemplate(values.startUrl) : null;
   const open = values.openUrl.trim() ? checkOpenTemplate(values.openUrl) : null;
   const extensions = open && values.extensions.trim() ? parseExtensionList(values.extensions) : null;
+  // What the app may do follows from its URLs (derivePermissions): shown so the admin sees what they are allowing.
+  const derived = derivePermissions({
+    startUrlTemplate: start?.ok ? start.template : null,
+    urlTemplate: open?.ok ? open.template : null,
+  });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -231,6 +254,18 @@ function AppForm({
         </div>
       )}
 
+      {(start?.ok || open?.ok) && (
+        <div className="grid gap-1 text-xs text-muted-foreground">
+          <span>It will be able to:</span>
+          <ul className="list-disc pl-5">
+            {derived.map((p) => (
+              <li key={p}>{APP_PERMISSIONS[p].describe(extensions?.ok ? extensions.extensions : [])}</li>
+            ))}
+            {derived.length === 0 && <li>Nothing beyond opening in a new tab</li>}
+          </ul>
+        </div>
+      )}
+
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -254,6 +289,27 @@ function AppRow({ app }: { app: AppView }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Check for update (manifest apps): the review shown in the dialog.
+  const [update, setUpdate] = useState<ManifestReview | null>(null);
+
+  async function handleCheckUpdate() {
+    setBusy(true);
+    const res = await checkAppUpdate(app.id).catch(() => ({ error: "Checking for an update failed" }));
+    setBusy(false);
+    if ("error" in res) return void toast.error(res.error);
+    setUpdate(res);
+  }
+
+  async function handleApplyUpdate(optional: AppPermission[]) {
+    if (!update) return;
+    setBusy(true);
+    const res = await applyAppUpdate({ id: app.id, digest: update.digest, optional });
+    setBusy(false);
+    if (res.error) return void toast.error(res.error);
+    toast.success(`${update.manifest.name} updated`);
+    setUpdate(null);
+    router.refresh();
+  }
 
   async function handleUpdate(input: AppInput) {
     const res = await updateApp(app.id, input);
@@ -269,7 +325,7 @@ function AppRow({ app }: { app: AppView }) {
 
   async function handleToggle() {
     setBusy(true);
-    const res = await updateApp(app.id, { ...toInput(app), enabled: !app.enabled });
+    const res = await setAppEnabled(app.id, !app.enabled);
     setBusy(false);
     if (res.error) return void toast.error(res.error);
     router.refresh();
@@ -292,12 +348,31 @@ function AppRow({ app }: { app: AppView }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm font-medium">{app.name}</span>
             {!app.enabled && <Badge variant="outline">Disabled</Badge>}
-            {(app.startSavesBack || app.openSavesBack) && (
-              <Badge variant="secondary">Saves back</Badge>
-            )}
+            <Badge variant="outline">{app.manifestUrl ? "From its manifest" : "Added manually"}</Badge>
           </div>
           {app.description && (
             <p className="text-xs text-muted-foreground">{app.description}</p>
+          )}
+          <div className="flex flex-wrap gap-1">
+            {app.permissions.length > 0 ? (
+              <PermissionBadges permissions={app.permissions} />
+            ) : (
+              <span className="text-xs text-muted-foreground">No permissions: a plain link</span>
+            )}
+          </div>
+          {app.manifestUrl && (
+            <span className="truncate text-xs text-muted-foreground" title={app.manifestUrl}>
+              {app.origin}
+              {app.license && <> · {app.license}</>}
+              {app.source && (
+                <>
+                  {" · "}
+                  <a className="underline" href={app.source} target="_blank" rel="noopener noreferrer">
+                    Source
+                  </a>
+                </>
+              )}
+            </span>
           )}
           {app.startUrlTemplate && (
             <code className="truncate text-xs text-muted-foreground" title={app.startUrlTemplate}>
@@ -323,24 +398,51 @@ function AppRow({ app }: { app: AppView }) {
           <Button variant="outline" size="sm" disabled={busy} onClick={handleToggle}>
             {app.enabled ? "Disable" : "Enable"}
           </Button>
-          <Dialog open={editing} onOpenChange={setEditing}>
-            <DialogTrigger asChild>
-              <Button variant="outline" size="sm" disabled={busy}>
-                <Pencil className="size-4" />
-                Edit
+          {app.manifestUrl ? (
+            <Dialog open={update !== null} onOpenChange={(open) => !open && setUpdate(null)}>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void handleCheckUpdate()}>
+                <RefreshCw className="size-4" />
+                Check for update
               </Button>
-            </DialogTrigger>
-            <DialogContent className="max-h-[90svh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Edit {app.name}</DialogTitle>
-                <DialogDescription>
-                  Changes apply to the next launch. Removing <code>{"{returnUrl}"}</code> from a URL,
-                  or disabling the app, also stops saves from launches already handed out.
-                </DialogDescription>
-              </DialogHeader>
-              <AppForm initial={toInput(app)} submitLabel="Save" onSubmit={handleUpdate} />
-            </DialogContent>
-          </Dialog>
+              <DialogContent className="max-h-[90svh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle>Update {app.name}</DialogTitle>
+                  <DialogDescription>
+                    The manifest as the app publishes it now, against what you approved.
+                  </DialogDescription>
+                </DialogHeader>
+                {update && (
+                  <ManifestReviewCard
+                    key={update.digest}
+                    review={update}
+                    mode="update"
+                    busy={busy}
+                    onConfirm={(optional) => void handleApplyUpdate(optional)}
+                    onCancel={() => setUpdate(null)}
+                  />
+                )}
+              </DialogContent>
+            </Dialog>
+          ) : (
+            <Dialog open={editing} onOpenChange={setEditing}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm" disabled={busy}>
+                  <Pencil className="size-4" />
+                  Edit
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-h-[90svh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle>Edit {app.name}</DialogTitle>
+                  <DialogDescription>
+                    Changes apply to the next launch. Removing <code>{"{returnUrl}"}</code> from a URL,
+                    or disabling the app, also stops saves from launches already handed out.
+                  </DialogDescription>
+                </DialogHeader>
+                <AppForm initial={toInput(app)} submitLabel="Save" onSubmit={handleUpdate} />
+              </DialogContent>
+            </Dialog>
+          )}
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button variant="outline" size="sm" disabled={busy}>
@@ -381,6 +483,8 @@ export function AppsSettings({ apps }: { apps: AppView[] }) {
     initial: EMPTY,
   });
   const reset = (initial: AppInput) => setDraft((d) => ({ key: d.key + 1, initial }));
+  // The manual form is the fallback for apps without a manifest, so it starts collapsed.
+  const [manualOpen, setManualOpen] = useState(false);
 
   async function handleCreate(input: AppInput) {
     const res = await createApp(input);
@@ -390,6 +494,7 @@ export function AppsSettings({ apps }: { apps: AppView[] }) {
     }
     toast.success(`${input.name.trim()} added`);
     reset(EMPTY);
+    setManualOpen(false);
     router.refresh();
     return true;
   }
@@ -405,32 +510,62 @@ export function AppsSettings({ apps }: { apps: AppView[] }) {
       </section>
 
       <section>
-        <h2 className="text-sm font-semibold mb-2">Add an app</h2>
+        <h2 className="text-sm font-semibold mb-1">Install an app</h2>
+        <p className="text-xs text-muted-foreground mb-2">
+          From the manifest its maintainers publish: you paste one address and approve what it may do.
+        </p>
         <Card>
-          <CardContent className="grid gap-4 py-5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              Start from:
-              {APP_PRESETS.map((preset) => (
-                <Button
-                  key={preset.name}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => reset({ ...EMPTY, ...preset, extensions: preset.extensions || ".3mf" })}
-                >
-                  {preset.name}
-                </Button>
-              ))}
-            </div>
-            <AppForm
-              key={draft.key}
-              initial={draft.initial}
-              submitLabel="Add app"
-              onSubmit={handleCreate}
-            />
+          <CardContent className="py-5">
+            <ManifestInstall />
           </CardContent>
         </Card>
       </section>
+
+      <Collapsible open={manualOpen} onOpenChange={setManualOpen} asChild>
+        <section>
+          <CollapsibleTrigger className="group -m-2 flex w-full items-start gap-2 rounded-md p-2 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronDown
+              className={cn(
+                "mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform",
+                !manualOpen && "-rotate-90",
+              )}
+            />
+            <span className="grid gap-1">
+              <span className="text-sm font-semibold">Add an app manually</span>
+              <span className="text-xs text-muted-foreground">
+                For apps without a manifest. What it may do follows from the URLs you enter.
+              </span>
+            </span>
+          </CollapsibleTrigger>
+          {/* Kept mounted while collapsed so a half-filled form survives closing it. */}
+          <CollapsibleContent forceMount className="mt-2 data-[state=closed]:hidden">
+            <Card>
+              <CardContent className="grid gap-4 py-5">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  Start from:
+                  {APP_PRESETS.map((preset) => (
+                    <Button
+                      key={preset.name}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => reset({ ...EMPTY, ...preset, extensions: preset.extensions || ".3mf" })}
+                    >
+                      {preset.name}
+                    </Button>
+                  ))}
+                </div>
+                <AppForm
+                  key={draft.key}
+                  initial={draft.initial}
+                  submitLabel="Add app"
+                  onSubmit={handleCreate}
+                />
+              </CardContent>
+            </Card>
+          </CollapsibleContent>
+        </section>
+      </Collapsible>
     </div>
   );
 }

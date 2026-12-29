@@ -4,7 +4,8 @@ import { db } from "@/db";
 import { user } from "@/db/schema";
 import { getSession, signInRedirect } from "@/lib/auth";
 import { listEnabledApps } from "@/lib/apps/registry";
-import { launchSavesBack } from "@/lib/apps/template";
+import { expandUrlTemplate, launchSavesBack } from "@/lib/apps/template";
+import { grantedPermissions, launchCanSave } from "@/lib/apps/permissions";
 import { isAdmin } from "@/lib/roles";
 import { AppsDirectory } from "./apps-directory";
 
@@ -32,17 +33,22 @@ export default async function AppsPage() {
       <AppsDirectory
         viewer={viewerIsAdmin ? "admin" : noAdmin ? "no-admin" : "member"}
         viewerEmail={session.user.email}
-        apps={rows.map((app) => ({
-          id: app.id,
-          name: app.name,
-          description: app.description,
-          // Only a start URL without {returnUrl} carries no token, so only that one goes to the page as a plain link; the others are minted on click (appStartUrl).
-          startHref:
-            app.startUrlTemplate && !launchSavesBack(app, "start") ? app.startUrlTemplate : null,
-          startSavesBack: launchSavesBack(app, "start"),
-          extensions: app.urlTemplate ? app.extensions : [],
-          openSavesBack: launchSavesBack(app, "file"),
-        }))}
+        apps={rows.map((app) => {
+          const permissions = grantedPermissions(app.permissions);
+          const startSavesBack = launchSavesBack(app, "start") && launchCanSave("start", permissions);
+          return {
+            id: app.id,
+            name: app.name,
+            description: app.description,
+            // A start that can't save carries no token, so it goes to the page as a plain link, with {returnUrl} (if the template has one) expanded to nothing. One that can save is minted on click (appStartUrl).
+            startHref:
+              app.startUrlTemplate && !startSavesBack ? expandUrlTemplate(app.startUrlTemplate, {}) : null,
+            startSavesBack,
+            opensFiles: app.urlTemplate !== null && permissions.includes("open-files"),
+            extensions: app.extensions,
+            permissions,
+          };
+        })}
       />
     </div>
   );

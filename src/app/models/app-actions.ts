@@ -10,6 +10,7 @@ import { shortFileToken } from "@/lib/file-token";
 import { logger } from "@/lib/logger";
 import { returnGrantKey, signReturnGrant } from "@/lib/apps/return-grant";
 import { appOpensFile, checkOpenTemplate, expandUrlTemplate } from "@/lib/apps/template";
+import { grantedPermissions, launchCanSave } from "@/lib/apps/permissions";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,8 +42,10 @@ export async function appLaunchUrl(
     .innerJoin(models, eq(models.id, modelFiles.modelId))
     .where(and(eq(modelFiles.id, fileId), isNull(models.deletedAt)))
     .limit(1);
+  const permissions = grantedPermissions(app?.permissions);
   if (
     !app?.urlTemplate ||
+    !permissions.includes("open-files") ||
     !file ||
     file.kind !== "model" ||
     !appOpensFile(app.extensions, file.filename)
@@ -60,7 +63,9 @@ export async function appLaunchUrl(
   const fileUrl = appUrl(
     `/api/files/${file.id}/${shortFileToken(file.id)}/${encodeURIComponent(file.filename)}`,
   ).href;
-  const returnUrl = template.savesBack
+  // The link only carries a save-back grant when the app may save; otherwise {returnUrl} expands to nothing and the app opens read-only.
+  const savesBack = template.savesBack && launchCanSave("file", permissions);
+  const returnUrl = savesBack
     ? appUrl(
         `/api/apps/return/${
           signReturnGrant(
@@ -97,7 +102,7 @@ export async function appLaunchUrl(
       fileId: file.id,
       modelId: file.modelId,
       userId: session.user.id,
-      saveBack: template.savesBack,
+      saveBack: savesBack,
     },
     "Opened a file in an app",
   );

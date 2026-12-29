@@ -1,16 +1,22 @@
 // Reads of the registered apps (the `apps` table, managed under Settings → Apps). The rules about templates and file types live in ./template.ts; this file only queries.
 
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, arrayContains, asc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { apps } from "@/db/schema";
 import type { AppLaunchOption } from "./template";
 
-// Enabled apps that open files, for the "Open in" entries on a model page's files.
+// Enabled apps that may open files, for the "Open in" entries on a model page's files.
 export async function listLaunchableApps(): Promise<AppLaunchOption[]> {
   return db
     .select({ id: apps.id, name: apps.name, extensions: apps.extensions })
     .from(apps)
-    .where(and(eq(apps.enabled, true), isNotNull(apps.urlTemplate)))
+    .where(
+      and(
+        eq(apps.enabled, true),
+        isNotNull(apps.urlTemplate),
+        arrayContains(apps.permissions, ["open-files"]),
+      ),
+    )
     .orderBy(asc(apps.name));
 }
 

@@ -9,11 +9,12 @@ import { getSession } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import { returnGrantKey, signReturnGrant } from "@/lib/apps/return-grant";
 import { checkStartTemplate, expandUrlTemplate } from "@/lib/apps/template";
+import { grantedPermissions, launchCanSave } from "@/lib/apps/permissions";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// The Apps page's Open button for an app that saves back: mints a save-back grant with no model, so the app's first save (mode=new) creates one, owned by the member who clicked. Minted on click, like the file links (src/app/models/app-actions.ts), so a page left open still works. Apps whose start URL has no {returnUrl} are plain links and never call this.
+// The Apps page's Open button for an app that saves back: mints a save-back grant with no model, so the app's first save (mode=new) creates one, owned by the member who clicked. Minted on click, like the file links (src/app/models/app-actions.ts), so a page left open still works. Apps that can't save from a start (no {returnUrl}, or create-models not approved) are plain links on the page and never call this.
 export async function appStartUrl(appId: string): Promise<{ url: string } | { error: string }> {
   const session = await getSession();
   if (!session) return { error: "You must be signed in" };
@@ -30,7 +31,9 @@ export async function appStartUrl(appId: string): Promise<{ url: string } | { er
   }
 
   const launchId = randomUUID();
-  const returnUrl = template.savesBack
+  // Without create-models the app starts as a plain link: {returnUrl} expands to nothing.
+  const savesBack = template.savesBack && launchCanSave("start", grantedPermissions(app.permissions));
+  const returnUrl = savesBack
     ? appUrl(
         `/api/apps/return/${
           signReturnGrant(
@@ -53,7 +56,7 @@ export async function appStartUrl(appId: string): Promise<{ url: string } | { er
   if (new URL(url).origin !== app.origin) return { error: "App not found" };
 
   logger.info(
-    { appId: app.id, launchId, userId: session.user.id, saveBack: template.savesBack },
+    { appId: app.id, launchId, userId: session.user.id, saveBack: savesBack },
     "Started an app",
   );
   return { url };

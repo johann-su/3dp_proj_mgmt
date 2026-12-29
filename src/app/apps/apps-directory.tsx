@@ -8,6 +8,7 @@ import { appStartUrl } from "./actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import type { AppPermission } from "@/lib/apps/permissions";
 
 export type AppCardData = {
   id: string;
@@ -17,9 +18,11 @@ export type AppCardData = {
   startHref: string | null;
   // A start URL with {returnUrl}: its link is minted on click.
   startSavesBack: boolean;
-  // File types it opens from a model file's menu; empty when it has no open URL.
+  // Whether it is offered in model files' menus, and for which types.
+  opensFiles: boolean;
   extensions: string[];
-  openSavesBack: boolean;
+  // What an admin approved it to do, said on the card so members know before clicking.
+  permissions: AppPermission[];
 };
 
 // One app's card. It owns the "opened" hint, which tells the member where the result goes once the app's tab is open.
@@ -56,10 +59,7 @@ function AppCard({ app }: { app: AppCardData }) {
           <div className="min-w-0 grid gap-1">
             <span className="truncate font-medium">{app.name}</span>
             <div className="flex flex-wrap gap-1">
-              {(app.startSavesBack || app.openSavesBack) && (
-                <Badge variant="secondary">Saves to the catalog</Badge>
-              )}
-              {app.extensions.map((ext) => (
+              {app.opensFiles && app.extensions.map((ext) => (
                 <Badge key={ext} variant="outline" className="font-mono text-[11px]">
                   {ext}
                 </Badge>
@@ -69,9 +69,17 @@ function AppCard({ app }: { app: AppCardData }) {
         </div>
 
         {app.description && <p className="text-sm text-muted-foreground">{app.description}</p>}
+        {(app.permissions.includes("create-models") || app.permissions.includes("save-versions")) && (
+          <ul className="grid gap-0.5 text-xs text-muted-foreground">
+            {app.permissions.includes("create-models") && <li>Can create models in your name</li>}
+            {app.permissions.includes("save-versions") && (
+              <li>Can save new versions of the models you open it from</li>
+            )}
+          </ul>
+        )}
 
         <div className="mt-auto grid gap-2 text-xs text-muted-foreground">
-          {app.extensions.length > 0 && (
+          {app.opensFiles && (
             <p>
               To work on a file you already have, open the model and choose {app.name} from the
               file&apos;s download menu.
