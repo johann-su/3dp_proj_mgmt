@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppShell } from "@/components/app-shell";
 import { getSession } from "@/lib/auth";
+import { hasEnabledApps } from "@/lib/apps/registry";
 import { getBambuStatus } from "@/lib/bambu/credentials";
 import type { BambuReminder } from "@/components/bambu-renewal-banner";
 import { reportError } from "@/lib/telemetry";
@@ -31,7 +32,9 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const session = await getSession();
-  const bambuReminder = session ? await loadBambuReminder(session.user.id) : null;
+  const [bambuReminder, showApps] = session
+    ? await Promise.all([loadBambuReminder(session.user.id), hasEnabledApps()])
+    : [null, false];
 
   return (
     <html
@@ -42,7 +45,7 @@ export default async function RootLayout({
       <body className="min-h-full">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <TooltipProvider>
-            <AppShell user={session?.user ?? null} bambuReminder={bambuReminder}>
+            <AppShell user={session?.user ?? null} bambuReminder={bambuReminder} showApps={showApps}>
               {children}
             </AppShell>
           </TooltipProvider>

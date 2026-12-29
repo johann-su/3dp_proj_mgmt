@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { apps, modelFiles, models } from "@/db/schema";
@@ -8,12 +9,12 @@ import { getSession } from "@/lib/auth";
 import { shortFileToken } from "@/lib/file-token";
 import { logger } from "@/lib/logger";
 import { returnGrantKey, signReturnGrant } from "@/lib/apps/return-grant";
-import { appOpensFile, checkUrlTemplate, expandUrlTemplate } from "@/lib/apps/template";
+import { appOpensFile, checkOpenTemplate, expandUrlTemplate } from "@/lib/apps/template";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Builds the link that opens one model file in a registered app (Settings → Apps; see docs/architecture/apps.md). It is minted on click, not at page render: the file token lives 10 minutes and the save-back grant 12 hours, and a model page left open for an hour must still produce a working link.
+// Builds the link that opens one model file in a registered app (Settings → Apps; see docs/architecture/apps.md). It is minted on click, not at page render: the file token lives 10 minutes and the save-back grant 12 hours, and a model page left open for an hour must still produce a working link. The Apps page's Open button has its own action (src/app/apps/actions.ts).
 // Any signed-in user may read any live model and edit it, so the checks are a session, an enabled app that opens this file type, and a model file of a non-trashed model. The save-back grant is issued to the clicking member: the app's saves are attributed to them.
 export async function appLaunchUrl(
   appId: string,
@@ -40,12 +41,17 @@ export async function appLaunchUrl(
     .innerJoin(models, eq(models.id, modelFiles.modelId))
     .where(and(eq(modelFiles.id, fileId), isNull(models.deletedAt)))
     .limit(1);
-  if (!app || !file || file.kind !== "model" || !appOpensFile(app.extensions, file.filename)) {
+  if (
+    !app?.urlTemplate ||
+    !file ||
+    file.kind !== "model" ||
+    !appOpensFile(app.extensions, file.filename)
+  ) {
     return refused;
   }
 
   // Templates are checked when saved. This re-check catches a stored template that a rule tightened since then would reject.
-  const template = checkUrlTemplate(app.urlTemplate);
+  const template = checkOpenTemplate(app.urlTemplate);
   if (!template.ok || template.origin !== app.origin) {
     return { error: `${app.name} is misconfigured — ask an admin to check it under Settings → Apps` };
   }
@@ -60,6 +66,8 @@ export async function appLaunchUrl(
           signReturnGrant(
             {
               appId: app.id,
+              launchId: randomUUID(),
+              kind: "file",
               modelId: file.modelId,
               // A generated variant can't be replaced (see saveFileToModel), so its grant only adds.
               fileId: file.generatedFromId ? null : file.id,

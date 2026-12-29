@@ -85,7 +85,7 @@ Per-subsystem design notes live in [`docs/architecture/`](docs/architecture/READ
 | Search, homepage listing, categories | [`search-and-catalog.md`](docs/architecture/search-and-catalog.md) |
 | MCP server, its tools, the OAuth provider wiring | [`mcp.md`](docs/architecture/mcp.md) |
 | REST API (`/api/v1`), API keys, the shared mutation core | [`api.md`](docs/architecture/api.md) |
-| Apps (open with / save back), the CORS grant on tokened file URLs | [`apps.md`](docs/architecture/apps.md) |
+| Apps (Apps page, open with, save back), the CORS grant on tokened file URLs | [`apps.md`](docs/architecture/apps.md) |
 | OpenTelemetry, logging, metrics | [`observability.md`](docs/architecture/observability.md) |
 | Icon-only buttons & other UI conventions | [`ui-conventions.md`](docs/architecture/ui-conventions.md) |
 

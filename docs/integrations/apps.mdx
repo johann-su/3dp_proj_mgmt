@@ -1,108 +1,134 @@
 ---
 title: Apps
-description: Open model files in external web tools, and let them save results back
+description: Start external web tools from the catalog, open model files in them, and let them save results back
 ---
 
 # Apps
 
-Apps are web tools that members can open a model file in, straight from the file's menu on the model page: a scan measurer, a mesh repair tool, an OpenSCAD editor, a lithophane or label generator. The app receives the file through a short-lived link. If it supports it, it can also **save files back onto the model**. Each save is a new [version](/features/versioning), so it can be undone.
+Apps are web tools that work with your catalog: an OpenSCAD editor, a scan measurer, a terrain-map generator, a label maker. Members use them in two ways:
 
-Apps are registered by an **admin** and run wherever they are hosted (a public site, or something you self-host next to Print Vault). Print Vault never loads an app's code. It hands the app two URLs and nothing else.
+- **Start an app** from the **Apps** page in the sidebar. If the app supports it, your first save there **creates a new model**, and later saves add versions to it.
+- **Open a model file** in an app, from the file's download menu. If the app supports it, it saves its result back onto that model.
+
+Every save is a [version](/features/versioning), so it can be undone.
+
+Apps are registered by an **admin** and run wherever they are hosted (a public site, or something you self-host next to Print Vault). Print Vault never loads an app's code. It hands the app URLs and nothing else.
 
 ## Adding an app
 
 Go to **Settings → Apps** (admins only) and fill in:
 
-- **Name** — shown as "Open in *name*" in the file menu.
-- **URL** — the app's address with placeholders that are filled in for each file. See below.
-- **Opens** — the model file types that offer the app: `.3mf`, `.step`, `.stp`, `.scad`.
+- **Name** and **Description**, shown on the Apps page.
+- **Start URL**: behind the **Open** button on the Apps page. Its only placeholder is `{returnUrl}`. Leave it empty if the app only works on a file.
+- **Open-a-file URL**: behind "Open in *name*" on matching model files. It must contain `{fileUrl}`. Leave it empty if the app doesn't take a file.
+- **Opens**: the model file types that offer the app (`.3mf`, `.step`, `.stp`, `.scad`), when it has an open-a-file URL.
 
-**Start from → ScanRuler** fills in [ScanRuler](https://github.com/CNCKitchen/scanruler) (measure scans, repair meshes, reverse engineer to STEP): `https://scanruler.com/?open={fileUrl}`. Point it at your own deployment instead if you self-host it.
+Both URLs must be on the same site. **Start from** fills in a preset:
 
-Only add apps you trust with your files: every member's "Open in" click sends that file to the app. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
+- **[ScanRuler](https://github.com/CNCKitchen/scanruler)**: measure scans, repair meshes, reverse engineer to STEP. It starts empty or opens a `.3mf`/STEP file. It can't save back, so add what you export as a file or a new model. Point it at your own deployment if you self-host it.
+- **[TrailPrint3D](https://trailprint3d.com)**: turns a GPX track or a map area into a terrain model. It is a start link only. Export **3MF** (the catalog doesn't store STL) and add it with **New model**.
+
+Only add apps you trust with your files: opening a file in an app sends that file to it. Disabling or removing an app takes effect at once, including for tabs that are already open: the app can no longer fetch files or save.
 
 ### URL placeholders
 
 Each value is URL-encoded. Placeholders may go in the path, query or fragment, never in the host.
 
-| Placeholder | Value |
-|---|---|
-| `{fileUrl}` | A URL the app can `GET` the file from, without signing in, for **10 minutes**. Its last path segment is the filename. |
-| `{fileName}` | The file's name, e.g. `bracket.3mf` |
-| `{fileId}` / `{modelId}` | The file's and the model's ids |
-| `{modelTitle}` | The model's title |
-| `{modelUrl}` | The model's page in your catalog (sign-in required) |
-| `{returnUrl}` | Where the app can save files onto the model. Including it is what turns saving on. |
+| Placeholder | Value | Start URL | Open URL |
+|---|---|---|---|
+| `{fileUrl}` | A URL the app can `GET` the file from, without signing in, for **10 minutes**. Its last path segment is the filename. | | ✓ (required) |
+| `{fileName}` | The file's name, e.g. `bracket.3mf` | | ✓ |
+| `{fileId}` / `{modelId}` | The file's and the model's ids | | ✓ |
+| `{modelTitle}` | The model's title | | ✓ |
+| `{modelUrl}` | The model's page in your catalog (sign-in required) | | ✓ |
+| `{returnUrl}` | Where the app can save files. Including it is what turns saving on for that URL. | ✓ | ✓ |
 
-The URL must contain `{fileUrl}`, `{returnUrl}` or both. For example, `https://editor.example.com/#open={fileUrl}&save={returnUrl}`. A fragment (`#…`) keeps the links out of the app host's access logs, if the app reads it.
+For example, an editor that does both: start URL `https://editor.example.com/#save={returnUrl}`, open URL `https://editor.example.com/#open={fileUrl}&save={returnUrl}`. A fragment (`#…`) keeps the links out of the app host's access logs, if the app reads it.
 
 ## What a member sees
 
-On a model page, each matching file's download menu lists the registered apps under **Open in**, next to the slicers. Choosing one opens the app in a new tab with the file loaded. Apps are not offered on [public share pages](/features/sharing).
+**Apps** appears in the sidebar once an admin has enabled an app. Each card shows what the app does, the file types it opens, and an **Open** button if it can start without a file. An app that saves back starts with a fresh link each time. Its first save creates a model owned by you, which you'll find under **My Models**.
 
-When an app saves back, the file appears on the model and the History shows the version as **Saved from an app**, credited to the member who opened it. Everything an app saves is reverted the same way as any edit.
+On a model page, each matching file's download menu lists the apps that open it, under **Open in**, next to the slicers. Apps are not offered on [public share pages](/features/sharing).
 
 ## Building an app
 
-An app is any web page. To work with Print Vault it reads the URL it was opened with and does two things.
+*This is version 1 of the contract. Within version 1, changes are additive only: new optional parameters and new response fields. Ignore fields you don't know. Every save-back response carries `"version": 1`.*
 
-### 1. Fetch the file
+An app is any web page. To work with Print Vault, it reads the URL it was opened with:
 
 ```js
 const params = new URLSearchParams(location.hash.slice(1)); // or location.search
-const res = await fetch(params.get("open"));               // your {fileUrl}
+const fileUrl = params.get("open");  // your {fileUrl}, when opened from a file
+let returnUrl = params.get("save");  // your {returnUrl}, when saving is enabled
+```
+
+### 1. Fetch the file (when opened from a file)
+
+```js
+const res = await fetch(fileUrl);
 const name = decodeURIComponent(new URL(res.url).pathname.split("/").pop());
 const bytes = await res.arrayBuffer();
 ```
 
-The response allows cross-origin reads from your app's origin, which is the origin of the URL the admin registered. Fetch it within 10 minutes of the launch. To pick up a newer version later, ask the user to open the file from the catalog again.
+The response allows cross-origin reads from your app's origin, which is the origin of the URLs the admin registered. Fetch it within 10 minutes of the launch.
 
-### 2. Save back (optional)
+### 2. Save back
 
-`{returnUrl}` is valid for **12 hours** and allows saving files into that one model, as the member who opened the app.
+`{returnUrl}` is valid for **12 hours**, as the member who opened the app.
 
-`GET {returnUrl}` describes the target:
+`GET {returnUrl}` describes where a save would go:
 
 ```json
 {
+  "version": 1,
   "app": { "name": "My editor" },
   "model": { "id": "…", "title": "Cable clip", "url": "https://models.example.com/models/…" },
   "file": { "id": "…", "filename": "clip.scad" },
-  "expiresAt": "2026-12-22T04:25:05.000Z",
+  "modes": ["add", "replace"],
+  "expiresAt": "2026-12-30T00:25:05.000Z",
   "accepts": { "model": [".3mf", ".step", ".stp", ".scad"], "image": [".png", "…"], "pdf": [".pdf"], "video": [".mp4", "…"] },
   "maxBytes": { "model": 1073741824, "image": 31457280, "pdf": 104857600, "video": 209715200 }
 }
 ```
 
-`file` is the file the app was opened with, which a replace would swap out. It is `null` when there is nothing to replace.
+- `model` is `null` when the app was started from the Apps page and hasn't saved yet.
+- `file` is what a replace would swap out, or `null`.
+- `modes` lists the modes a save accepts right now.
 
-`POST {returnUrl}?filename=<name>&mode=add|replace` with the file's bytes as the request body saves it:
+`POST {returnUrl}?filename=<name>&mode=<mode>` with the file's bytes as the request body saves it:
 
-- `mode=add` (the default) adds the file next to the others. Models, images (they join the gallery), PDFs and videos are accepted; the extension decides which.
-- `mode=replace` puts a model file in the opened file's place. The old one stays in the model's history.
+| `mode` | What it does |
+|---|---|
+| `new` | Creates a model holding this model file, owned by the member. Add `&title=<title>` (the filename is used otherwise). This is the first save of an app started from the Apps page. |
+| `add` (default) | Adds the file to the model. Models, images (they join the gallery), PDFs and videos are accepted; the extension decides which. |
+| `replace` | Puts this model file in the place of the file you opened, or of the model file you last saved. The old one stays in the model's history. |
 
 ```js
-const save = await fetch(`${returnUrl}?filename=${encodeURIComponent("clip.scad")}&mode=replace`, {
-  method: "POST",
-  headers: { "Content-Type": "application/octet-stream" },
-  body: blob,
-});
+const save = await fetch(
+  `${returnUrl}?filename=${encodeURIComponent("clip.scad")}&mode=${firstSave ? "new&title=Cable%20clip" : "replace"}`,
+  { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob },
+);
 const result = await save.json();
-// 201 → { file: { id, filename, kind, size }, replaced, model: { id, title, url }, returnUrl, expiresAt }
+// 201 → { version, created, file: { id, filename, kind, size }, replaced, model: { id, title, url }, returnUrl, expiresAt }
 returnUrl = result.returnUrl; // use this one for the next save
 ```
 
-**Use the `returnUrl` from the latest response for the next save.** It points at the file you just saved, so a later `mode=replace` overwrites your last save rather than the file you started from. A replace through an older `returnUrl` answers `409`. The new `returnUrl` keeps the original expiry.
+**Use the `returnUrl` from the latest response for the next save.** It names the model and the file you just saved, so a later `mode=replace` overwrites your last save. The new `returnUrl` keeps the original expiry.
 
-Errors are JSON `{ "error": "…", "code": "…" }`, readable from your app's origin:
+**One launch creates at most one model.** If your first `mode=new` request is retried, for example after a dropped connection, the repeat answers `409` with the model and a `returnUrl` to continue with, instead of creating a second model. Link to `model.url` so the member can find what you saved.
+
+A model with several parts (map tiles, a render for the gallery) takes one save per file: `new` for the first, then `add` with the newest `returnUrl`.
+
+Errors are JSON `{ "version": 1, "error": "…", "code": "…" }`, readable from your app's origin:
 
 | Status | Meaning |
 |---|---|
-| `400` | Missing or unsupported `filename`, bad `mode`, empty body, or `replace` with a non-model file |
-| `401` | The `returnUrl` is invalid or expired, or the member's account is gone. Open the file from the catalog again |
+| `400` | Missing or unsupported `filename`, bad `mode`, empty body, or `new`/`replace` with a file that isn't a model file |
+| `401` | The `returnUrl` is invalid or expired, or the member's account is gone. Open the app from the catalog again |
 | `403` | An admin disabled the app or turned saving off |
 | `404` | The model was deleted or moved to the trash |
-| `409` | `mode=replace`, but the opened file is no longer on the model |
+| `409` | Nothing to save into yet (use `mode=new`), nothing left to replace, or this launch already created a model (the response carries `model` and a `returnUrl` to continue with) |
 | `413` | The file is larger than the limit for its kind (`maxBytes`) |
 
 If you test against `http://localhost:…`, register that exact origin as the app's URL. Cross-origin access is matched on scheme, host and port.

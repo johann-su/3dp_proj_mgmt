@@ -1,4 +1,4 @@
-// What an app's save-back request asks for: `POST {returnUrl}?filename=<name>[&mode=add|replace]` with the file's bytes as the body (the same shape as the browser's /api/upload). Pure, so the rules the route enforces are unit-tested.
+// What an app's save-back request asks for: `POST {returnUrl}?filename=<name>[&mode=new|add|replace][&title=<title>]` with the file's bytes as the body (the same shape as the browser's /api/upload). Pure, so the rules the route enforces are unit-tested.
 
 import type { FileKind } from "@/db/schema";
 import {
@@ -9,10 +9,22 @@ import {
   VIDEO_EXTENSIONS,
 } from "@/lib/file-kind";
 
-// "add" puts the file next to the others. "replace" swaps out the file the app was opened with, in its slot, as a new version of the model, with the old bytes kept in the history like any edit's.
-export type ReturnMode = "add" | "replace";
+// "new" creates a model holding the file (at most once per launch). "add" puts the file next to the others. "replace" swaps out the file the app was opened with (or last saved), in its slot, as a new version of the model, with the old bytes kept in the history like any edit's.
+export type ReturnMode = "new" | "add" | "replace";
+export const RETURN_MODES: readonly ReturnMode[] = ["new", "add", "replace"];
 
-export type ReturnRequest = { filename: string; kind: FileKind; mode: ReturnMode };
+export type ReturnRequest = {
+  filename: string;
+  kind: FileKind;
+  mode: ReturnMode;
+  // The new model's title (mode=new); the filename without its extension when absent.
+  title: string | null;
+};
+
+export const MAX_TITLE_LENGTH = 200;
+
+// The save-back contract's version, sent in every response of /api/apps/return. Within 1, changes are additive only (new optional parameters, new response fields; apps ignore fields they don't know). A breaking change becomes 2, served next to 1 for a while. Docs: docs/integrations/apps.mdx.
+export const APPS_CONTRACT_VERSION = 1;
 
 const ALL_EXTENSIONS = [
   ...MODEL_EXTENSIONS,
@@ -45,16 +57,21 @@ export function parseReturnRequest(
     };
   }
 
-  const mode = params.get("mode") ?? "add";
-  if (mode !== "add" && mode !== "replace") {
-    return { ok: false, error: "mode must be add or replace" };
+  const mode = (params.get("mode") ?? "add") as ReturnMode;
+  if (!RETURN_MODES.includes(mode)) {
+    return { ok: false, error: "mode must be new, add or replace" };
   }
-  // Only a model file has a slot an app's result can take over. An image or PDF is added next to the others.
-  if (mode === "replace" && kind !== "model") {
+  // Only a model file has a slot an app's result can take over, and a model needs at least one model file. An image or PDF is added next to the others.
+  if (mode !== "add" && kind !== "model") {
     return {
       ok: false,
-      error: `Only model files (${MODEL_EXTENSIONS.join(", ")}) can replace the opened file; use mode=add`,
+      error: `mode=${mode} needs a model file (${MODEL_EXTENSIONS.join(", ")}); add images and PDFs with mode=add`,
     };
   }
-  return { ok: true, request: { filename, kind, mode } };
+
+  const rawTitle = params.get("title");
+  const title = rawTitle
+    ? rawTitle.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE_LENGTH) || null
+    : null;
+  return { ok: true, request: { filename, kind, mode, title } };
 }

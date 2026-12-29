@@ -1,84 +1,106 @@
-# Apps: open with & save back
+# Apps: start, open with & save back
 
-*Read before touching the apps registry (Settings → Apps), the "Open in" app entries, the CORS grant on the tokened file route, or `/api/apps/return`. Update in the same PR that changes this behaviour. The operator- and app-author-facing contract is [`docs/integrations/apps.mdx`](../integrations/apps.mdx).*
+*Read before touching the apps registry (Settings → Apps), the Apps page, the "Open in" app entries, the CORS grant on the tokened file route, or `/api/apps/return`. Update in the same PR that changes this behaviour. The operator- and app-author-facing contract is [`docs/integrations/apps.mdx`](../integrations/apps.mdx).*
 
-An **app** is an external web tool an admin registers, so members can open a model file in it and, if the app supports it, save the result back onto the model. Printables launched "Apps" (Dec 2026) as a curated directory of links. This is the version that hands the file over and takes a file back, which is what a private catalog gets value from. It generalizes the unmerged `scanruler-integration` branch: ScanRuler is now just a preset (`APP_PRESETS`).
+An **app** is an external web tool an admin registers. Members either **start** it from the Apps page (design something, and the app's first save creates a model) or **open a model file** in it (and the app saves back onto that model). Printables launched "Apps" (Dec 2026) as a directory of links. This is the version that hands files over and takes them back, which is what a private catalog gets value from. It generalizes the old `scanruler-integration` branch: ScanRuler is now a preset (`APP_PRESETS`), and so is TrailPrint3D (start link only).
 
 ## Why a URL and nothing else
 
-The whole integration is two URLs: the app gets `{fileUrl}` to fetch and, optionally, `{returnUrl}` to POST to. We never load, bundle or run an app's code. That is deliberate:
+The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{returnUrl}` to POST to. We never load, bundle or run an app's code. That is deliberate:
 
-- **Licences.** Many of the useful tools are AGPL/GPL (ScanRuler, anything built on OpenSCAD). Linking out keeps them at arm's length from this MIT codebase, just as the slicer container does for OrcaSlicer. A *modified* hosted copy of an AGPL app must publish its source, but that is the operator's concern, not ours.
-- **No plugin runtime.** It follows the out-of-process, API-first plugin direction: an app talks to the core only through two narrow, versionable endpoints, has no database access, and has no session.
-- **No CSP change.** Apps open in a new tab, so `frame-src` and `frame-ancestors` stay as they are. Embedding apps in an iframe panel would need a per-request CSP (the static `headers()` in `next.config.ts` can't read the apps table), so it is deferred.
+- **Licences.** Many of the useful tools are AGPL/GPL (ScanRuler, TrailPrint3D, anything built on OpenSCAD). Linking out keeps them at arm's length from this MIT codebase, as the slicer container does for OrcaSlicer.
+- **No plugin runtime.** It follows the out-of-process, API-first plugin direction: an app talks to the core through two narrow, versioned endpoints, with no database access and no session.
+- **No CSP change.** Apps open in a new tab, so `frame-src` and `frame-ancestors` stay as they are. Embedding an app in an iframe panel would need a per-request CSP (the static `headers()` in `next.config.ts` can't read the apps table), so it is deferred.
 
 ## Layout
 
 | Piece | Where | Pure? |
 |---|---|---|
-| Template rules, placeholders, extension list, presets | `src/lib/apps/template.ts` | yes |
+| Template rules, placeholders, the form check, presets | `src/lib/apps/template.ts` | yes |
 | Save-back grant (sign/verify) | `src/lib/apps/return-grant.ts` | yes (key injected) |
-| Save request parsing (`filename`, `mode`) | `src/lib/apps/return-request.ts` | yes |
+| Save request parsing (`filename`, `mode`, `title`), contract version | `src/lib/apps/return-request.ts` | yes |
+| What a save does (`planSave`, `allowedModes`) | `src/lib/apps/save-plan.ts` | yes |
 | CORS matching | `src/lib/apps/cors.ts` | yes |
 | Registry reads | `src/lib/apps/registry.ts` | no |
-| Launch (mint tokens, expand template) | `src/app/models/app-actions.ts` | — |
+| Launch records (one model per launch) | `src/lib/apps/launches.ts` | no |
+| Start action (Apps page) | `src/app/apps/actions.ts` | — |
+| File launch action (file menu) | `src/app/models/app-actions.ts` | — |
 | Save-back route | `src/app/api/apps/return/[grant]/route.ts` | — |
-| The write | `saveFileToModel` in `src/lib/model-mutations.ts` | — |
+| The writes | `createModelFromFile`, `saveFileToModel` in `src/lib/model-mutations.ts` | — |
+| Apps page | `src/app/apps/` | — |
 | Admin UI | `src/app/settings/apps/` | — |
 
 ## Registry
 
-`apps` table: name, `url_template`, derived `origin`, `extensions` (model extensions only), `enabled`. It is **admin-only**, because registering an app sends it the catalog's files (paid content) and, with `{returnUrl}`, lets it write. The admin is the reviewer, the role Printables' staff play. There is no per-user opt-in and no env flag: an instance with no apps has no surface.
+The `apps` table holds a name, a description, a **start URL** (`start_url_template`), an **open URL** (`url_template`), the derived `origin`, `extensions` (model extensions, only with an open URL) and `enabled`. It is **admin-only**, because registering an app sends it the catalog's files (paid content) and, with `{returnUrl}`, lets it create and write models. The admin is the reviewer, the role Printables' staff play. There is no env flag: an instance with no apps has no surface, and the sidebar hides Apps.
 
-- **`checkUrlTemplate` is the single source of truth.** It runs in the settings form (live feedback), in the save action, and again at launch, so a stored template that a later rule would reject fails closed.
-- **Placeholders can't touch the origin.** The template is expanded twice with different dummy values and the origins compared. The origin is both the CORS allowlist entry and the launch action's final check (an expanded URL on any other origin is refused), so it must be fixed by the template.
+- **`checkAppConfig` is the single source of truth.** It runs in the settings form (live feedback) and the save action. The launch actions and the save-back route re-check the stored template (`checkStartTemplate` / `checkOpenTemplate` / `launchSavesBack`), so a template that a later rule would reject fails closed.
+- **The two URLs differ in placeholders.** A start URL has no file or model, so `{returnUrl}` is its only placeholder; without it, the app is a plain link. An open URL must take `{fileUrl}`.
+- **One origin per app.** Both URLs must share it, because it is the app's single CORS entry. Placeholders can't touch it: each template is expanded twice with different dummy values and the origins compared. The launch actions refuse an expanded URL on any other origin.
 - **Expansion is a single pass with `encodeURIComponent`.** A model title containing `{returnUrl}` stays literal text.
-- **Save-back is derived from `{returnUrl}` in the template**, not stored as a switch, so the two can't disagree. Removing the placeholder, disabling the app or deleting it all void existing grants, because the route re-checks the app on every request.
+- **Save-back is derived per URL** from `{returnUrl}` being in it, not stored as a switch. The grant records which URL handed it out (`kind`), so removing `{returnUrl}` from one URL voids exactly those grants. Disabling or deleting the app voids them all, because the route re-checks the app on every request.
+
+## The Apps page and the sidebar
+
+`/apps` (members only) lists every enabled app as a card: a letter tile, the description, the file types it opens, and an **Open** button when it has a start URL. Favicons aren't used: the CSP allows same-origin images only, and fetching a third party's icon would tell it who browses the catalog.
+
+- A start URL **without** `{returnUrl}` is a plain `target=_blank` link, rendered into the page because it carries no secret. After the click, the card points to New model for adding what the member exported.
+- A start URL **with** `{returnUrl}` is minted on click by `appStartUrl`: the tab opens synchronously (popup blocker), the opener is cut, then it is pointed at the app. The grant names no model.
+
+The sidebar's **Apps** item (Browse, after Search) shows only for signed-in members and only while an app is enabled. The root layout computes that flag (`hasEnabledApps`) next to the Bambu reminder, because it already queries per signed-in request.
 
 ## Open with
 
-The file menu (`file-download-menu.tsx`) lists enabled apps whose extensions match. It shows for members only: `apps` is absent on share pages and in the version and wizard previews (`modelId: null`). The page passes `{id, name, extensions}` and never the template.
+The file menu (`file-download-menu.tsx`) lists enabled apps that have an open URL and whose extensions match. It shows for members only: `apps` is absent on share pages and in the version and wizard previews (`modelId: null`). The page passes `{id, name, extensions}`, never a template.
 
-On click, the tab is opened synchronously (popup blocker), the opener is cut, and then `appLaunchUrl` (server action) is called, which:
+On click, `appLaunchUrl` (server action):
 
 - re-checks the session, the app, the file kind and the extension, and that the model isn't trashed;
-- mints a **10-minute** `shortFileToken` for `/api/files/<id>/<token>/<filename>`. It is short because the URL lands in a third-party site's address bar, history and access logs, unlike slicer deep links. It is the path form because apps, like Orca, name the file after the last path segment;
-- if the template saves back, mints a return grant;
+- mints a **10-minute** `shortFileToken` for `/api/files/<id>/<token>/<filename>`. It is short because the URL lands in a third-party site's address bar, history and access logs. It is the path form because apps, like Orca, name the file after the last path segment;
+- if the open URL saves back, mints a grant naming the model and the opened file;
 - expands the template with absolute URLs from `appUrl()` (`BETTER_AUTH_URL`), since the app fetches from outside.
 
-Tokens are minted on click, not at render, so a model page left open for an hour still works.
-
-**CORS on the tokened file route.** `/api/files/[id]/[token]/[filename]` adds `Access-Control-Allow-Origin` only when the request's `Origin` exactly matches an *enabled* app's origin (`appCorsHeaders`). It never sends `Allow-Credentials`. Every response carries `Vary: Origin`, so a cache can't serve one origin's copy to another. The lookup runs only for requests that carry an Origin header (slicers, the image optimizer and downloads don't). The cookie-authenticated `/api/files/<id>` never gets CORS.
+**CORS on the tokened file route.** `/api/files/[id]/[token]/[filename]` adds `Access-Control-Allow-Origin` only when the request's `Origin` exactly matches an *enabled* app's origin (`appCorsHeaders`). It never sends `Allow-Credentials`, and every response carries `Vary: Origin`. The lookup runs only for requests with an Origin header (slicers, the image optimizer and downloads don't send one). The cookie-authenticated `/api/files/<id>` never gets CORS.
 
 ## Save back
 
-`{returnUrl}` is `/api/apps/return/<grant>`. The **grant** (`return-grant.ts`) is a stateless HMAC token like the API's upload handles, under its own scrypt-derived key. Its claims are app, model, the opened file (null for a generated variant, which can't be replaced) and the launching user, with a **12-hour** expiry: long enough for an editing session. It is the app's entire credential. A leaked grant reaches one model, as one user, until expiry, and every save is a revertable version.
+`{returnUrl}` is `/api/apps/return/<grant>`. The **grant** (`return-grant.ts`) is a stateless HMAC token like the API's upload handles, under its own scrypt-derived key. Its claims are app, **launch id** (random, one per click), kind (start/file), model (null for a start launch), the replace target, and the launching user, with a **12-hour** expiry. It is the app's entire credential: it reaches the model it names, or creates at most one, as one user, until expiry, and every save is a revertable version.
 
-The route re-resolves everything per request. It refuses with:
+**What a POST does is `planSave`** (pure, unit-tested), from the grant, the launch record and the mode:
 
-- 401 for a bad or expired grant, or when the user is gone;
-- 403 when the app is disabled or no longer has `{returnUrl}`;
-- 404 when the model is trashed or gone;
-- 409 for `mode=replace` when the opened file is no longer on the model.
+- `mode=new` creates a model (`createModelFromFile`: owned by the launching member, titled from `?title=` or the filename, category "Other", description "Made with <app>.", versioned from creation). It is allowed from either kind of launch, so "recreate this scan as a separate design" works from a file too.
+- `mode=add` adds next to the other files; images (they join the gallery), PDFs and videos are accepted.
+- `mode=replace` puts a model file in the replace target's slot (`saveFileToModel` → `updateModelRecord`, reason `"app"`). The old one stays in the history.
 
-- **POST body = raw bytes**, `?filename=` (path stripped, control characters removed, extension decides the kind; images, PDFs and videos are accepted too) and `?mode=add|replace` (replace is model files only). The content type comes from the extension, never the request. The per-kind caps are `MAX_FILE_BYTES`, shared with platform import. They are checked against `Content-Length` and again on the stream, since chunked bodies have none. Staged bytes are deleted on any refusal after staging.
-- **The write is `saveFileToModel`**, which loads the model's current fields and calls `updateModelRecord` with one new file (plus, for replace, the opened file removed and its slot given to the new one via `modelFileOrder`). Versioning, slicing, revalidation and duplicate flagging are therefore identical to the editor. Duplicates are auto-confirmed (flagged for moderators) because no one is there to answer the prompt. The version is recorded with reason `"app"` ("Saved from an app" in History), attributed to the launching member. Replacing a `.scad` drops its generated variants, as removing it in the editor does.
-- **Grant chaining.** The 201 response carries a new `returnUrl` aimed at the file just saved (if it is a model file), **with the original expiry**. A second `mode=replace` therefore overwrites what this session last wrote, and the old grant's replace answers 409 because its file is gone. Saving can't stretch a grant past its first 12 hours.
-- **CORS** on this route is the grant's own app origin. When the grant itself is bad, any enabled app origin may read the refusal, so the app can tell the user "expired". The raw-body POST is preflighted; `OPTIONS` answers with methods, headers and max-age only when the origin is granted.
+**A launch creates at most one model.** `app_launches` gets a row the first time a launch saves with `mode=new`, keyed by the launch id from the grant. A repeat `new` on the same launch answers **409 with a `returnUrl`** for the model that launch already made, so a retry after a dropped connection can't create a duplicate. The row is **claimed in one upsert before the create**, so concurrent first saves can't both win: the losers get 409 "in progress". A claim with no model after 5 minutes (a request that died mid-save) is taken over by the next attempt. The row also tracks the **last model file the launch saved** there (`noteLaunchSave`), so the original start `returnUrl` keeps working for `add`/`replace` after the first save, even for an app that never switches to the re-issued one.
+
+**Grant chaining.** Every 201 carries a new `returnUrl` naming the model and the model file just saved, **with the original expiry and launch id**. A later `mode=replace` therefore overwrites what this session last wrote, and a replace through a grant whose file is gone answers 409. Adding an image or PDF leaves the replace target as it was. Saving can't stretch a grant past its first 12 hours.
+
+**The rest of the route.**
+
+- It re-resolves everything per request: 401 for a bad or expired grant or a deleted user, 403 when the app is disabled or the launching URL no longer has `{returnUrl}`, 404 when the model is trashed or gone.
+- `GET` reports the target, the replace target and **`modes`**, the modes a save would accept right now.
+- The model and replace target are checked before the body is read, so an app doesn't upload into a refusal.
+- The body is raw bytes. The filename has its path stripped and control characters removed, and its extension decides the kind. The content type comes from the extension, never the request. Per-kind caps are `MAX_FILE_BYTES` (shared with platform import), checked against `Content-Length` and again on the stream. Staged bytes are deleted on any refusal after staging.
+- Duplicates are auto-confirmed (flagged for moderators), since nobody is there to answer the prompt.
+- **Every response carries `"version": 1`** (`APPS_CONTRACT_VERSION`), errors included. Within 1, changes are additive only; a breaking change becomes 2, served next to 1 for a while.
+- CORS is the grant's own app origin. When the grant itself is bad, any enabled app origin may read the refusal, so the app can say "expired". The raw-body POST is preflighted; `OPTIONS` answers with methods, headers and max-age only when the origin is granted.
 
 ## Deliberately not done (yet)
 
-- **Share pages.** The ScanRuler branch offered it there with the long-lived share token in the app's URL, which would hand the third-party host a credential for the whole shared model or collection. If wanted, mint a short file token from the share link in a public server action instead.
-- **Install by manifest** (`/.well-known/…` describing name, template and types) and a shared registry of known apps: the admin types the template today, helped by presets.
+- **Share pages.** Offering apps there would hand a third-party host a credential for the whole shared model or collection. If wanted, mint a short file token from the share link in a public server action instead.
+- **Install by manifest** (`/.well-known/…` describing name, URLs and types) and a shared registry of known apps: the admin types the URLs today, helped by presets.
 - **Embedded panels** (iframe + postMessage bridge): needs per-request CSP.
-- **OAuth for apps.** The grant covers "save into the model I opened". An app that wants to browse or search the catalog should use the REST API (`/api/v1`), whose OAuth clients are still on the roadmap.
+- **OAuth for apps.** The grant covers "save what I make". An app that wants to browse or search the catalog should use the REST API (`/api/v1`), whose OAuth clients are still on the roadmap.
+- **More than one file per save.** Each POST is one file and one version; a model with several parts takes several saves through the chained `returnUrl`.
 
 ## Verifying a change
 
-Unit tests cover templates, grants, request parsing and CORS. The flow needs a running app (`verify` skill) with `STORAGE_BACKEND=filesystem`:
+Unit tests cover templates and the form check, grants, request parsing, the save planner and CORS. The flow needs a running app (`verify` skill) with `STORAGE_BACKEND=filesystem`. **Check whether a dev server is already running first** (it picks up `.env` edits; don't stop one you didn't start).
 
-1. Register an app through the `createApp` action with a template like `http://127.0.0.1:9999/edit?open={fileUrl}&save={returnUrl}`.
-2. Call `appLaunchUrl` on the model page.
-3. Fetch the `fileUrl` with and without `Origin: http://127.0.0.1:9999`.
-4. POST to the `returnUrl` with `mode=replace`, then again with the old and the chained `returnUrl`.
-5. Disable the app and confirm 403 and no CORS.
+1. Register an app through the `createApp` action with start URL `http://127.0.0.1:9999/#save={returnUrl}` and open URL `http://127.0.0.1:9999/#open={fileUrl}&save={returnUrl}`.
+2. Start it with `appStartUrl` on `/apps`, then `GET` the `returnUrl` (`modes: ["new"]`).
+3. POST `mode=new&title=…`, then `mode=new` again (409 + `returnUrl`), then `mode=replace` through the original URL.
+4. Fire several concurrent first saves on a fresh launch and confirm one model.
+5. Call `appLaunchUrl` on the model page, fetch the `fileUrl` with and without `Origin: http://127.0.0.1:9999`, and save back.
+6. Remove `{returnUrl}` from the start URL and confirm start grants get 403 while file grants still work.

@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { apps } from "@/db/schema";
 import { getSession, signInRedirect } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
-import { checkUrlTemplate } from "@/lib/apps/template";
+import { launchSavesBack } from "@/lib/apps/template";
 import { AppsSettings } from "./apps-settings";
 
 export const dynamic = "force-dynamic";
@@ -21,26 +21,28 @@ export default async function AppsSettingsPage() {
     <div className="max-w-2xl">
       <h1 className="text-lg font-semibold mb-1">Apps</h1>
       <p className="text-sm text-muted-foreground mb-6">
-        Web tools that members can open a model file in, from the file&apos;s
-        download menu. The app gets the file through a link that works for 10
-        minutes. If its URL includes <code>{"{returnUrl}"}</code>, it can also
-        save files back onto that model, as the member who opened it, for up
-        to 12 hours. Each save is a new version in the model&apos;s history.
-        Only add apps you trust with your catalog&apos;s files.
+        Web tools members can start from the Apps page, open a model file in
+        from the file&apos;s download menu, or both. An opened file reaches the
+        app through a link that works for 10 minutes. If a URL includes{" "}
+        <code>{"{returnUrl}"}</code>, the app can also save files back, as the
+        member who opened it, for up to 12 hours: started from the Apps page,
+        its first save creates a model; opened from a file, it saves onto that
+        model. Every save is a version in the model&apos;s history. Only add
+        apps you trust with your catalog&apos;s files.
       </p>
       <AppsSettings
-        apps={rows.map((app) => {
-          const template = checkUrlTemplate(app.urlTemplate);
-          return {
-            id: app.id,
-            name: app.name,
-            urlTemplate: app.urlTemplate,
-            origin: app.origin,
-            extensions: app.extensions,
-            enabled: app.enabled,
-            savesBack: template.ok && template.savesBack,
-          };
-        })}
+        apps={rows.map((app) => ({
+          id: app.id,
+          name: app.name,
+          description: app.description,
+          startUrlTemplate: app.startUrlTemplate,
+          urlTemplate: app.urlTemplate,
+          origin: app.origin,
+          extensions: app.extensions,
+          enabled: app.enabled,
+          startSavesBack: launchSavesBack(app, "start"),
+          openSavesBack: launchSavesBack(app, "file"),
+        }))}
       />
     </div>
   );

@@ -540,6 +540,33 @@ export async function updateModelRecord(
   return { modelId: model.id };
 }
 
+// Creates a model from one file: the write behind an app's first save from the Apps page (mode=new on POST /api/apps/return/<grant>). It is an ordinary create through createModelRecord, so the model is versioned from its first save, sliced, revalidated and duplicate-flagged exactly like an upload in the wizard. It lands in "Other" with no tags; the member fills in the rest in the catalog. The actor owns the model.
+export async function createModelFromFile(
+  actor: Actor,
+  input: { title: string; description: string; file: UploadedFile },
+): Promise<{ modelId: string; fileId: string } | MutationError> {
+  if (input.file.kind !== "model") return invalid("A new model needs a model file");
+  const outcome = await createModelRecord(actor, {
+    title: input.title,
+    description: input.description,
+    categoryId: null,
+    tags: [],
+    files: [input.file],
+    // Nobody is there to answer the duplicate prompt: as with an import, a match is recorded for the moderators' worklist instead of blocking the save.
+    confirmDuplicate: true,
+  });
+  if ("error" in outcome) return outcome;
+  if ("duplicates" in outcome) return invalid("The file matches another model");
+
+  const [saved] = await db
+    .select({ id: modelFiles.id })
+    .from(modelFiles)
+    .where(and(eq(modelFiles.modelId, outcome.modelId), eq(modelFiles.s3Key, input.file.key)))
+    .limit(1);
+  if (!saved) return notFound("The saved file is missing");
+  return { modelId: outcome.modelId, fileId: saved.id };
+}
+
 export type SaveFileInput = {
   modelId: string;
   // A staged upload (stageStream), like the editor's new files.

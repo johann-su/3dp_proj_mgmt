@@ -144,7 +144,7 @@ Registered [apps](/integrations/apps) get their `{fileUrl}` in this form too, wi
 
 ### `GET|POST|OPTIONS /api/apps/return/<grant>`
 
-An app's `{returnUrl}`: saves a file onto the model the app was opened from. The signed `grant` in the path is the only credential, and it is limited to that model, as the member who launched the app, for 12 hours. `GET` describes the target, `POST ?filename=<name>&mode=add|replace` with raw bytes saves (`201`), and `OPTIONS` answers the CORS preflight for the app's origin. The full contract, with status codes, is in [Apps → Building an app](/integrations/apps#building-an-app).
+An app's `{returnUrl}`: saves a file into the catalog. The signed `grant` in the path is the only credential: as the member who launched the app, for 12 hours, it reaches the model it names or creates at most one model per launch. `GET` describes the target and the modes that work now, `POST ?filename=<name>&mode=new|add|replace[&title=…]` with raw bytes saves (`201`), and `OPTIONS` answers the CORS preflight for the app's origin. Every response carries `"version": 1`. The full contract, with status codes, is in [Apps → Building an app](/integrations/apps#building-an-app).
 
 ### `GET /api/files/versions/<versionId>/<index>`
 

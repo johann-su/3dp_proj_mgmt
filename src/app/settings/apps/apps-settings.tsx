@@ -8,8 +8,11 @@ import { createApp, deleteApp, updateApp, type AppInput } from "./actions";
 import {
   APP_PLACEHOLDERS,
   APP_PRESETS,
-  checkUrlTemplate,
+  checkOpenTemplate,
+  checkStartTemplate,
+  MAX_DESCRIPTION_LENGTH,
   parseExtensionList,
+  type TemplateCheck,
 } from "@/lib/apps/template";
 import { MODEL_EXTENSIONS } from "@/lib/file-kind";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +20,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -40,14 +44,54 @@ import {
 export type AppView = {
   id: string;
   name: string;
-  urlTemplate: string;
+  description: string;
+  startUrlTemplate: string | null;
+  urlTemplate: string | null;
   origin: string;
   extensions: string[];
   enabled: boolean;
-  savesBack: boolean;
+  startSavesBack: boolean;
+  openSavesBack: boolean;
 };
 
-const EMPTY: AppInput = { name: "", urlTemplate: "", extensions: ".3mf", enabled: true };
+const EMPTY: AppInput = {
+  name: "",
+  description: "",
+  startUrl: "",
+  openUrl: "",
+  extensions: ".3mf",
+  enabled: true,
+};
+
+function toInput(app: AppView): AppInput {
+  return {
+    name: app.name,
+    description: app.description,
+    startUrl: app.startUrlTemplate ?? "",
+    openUrl: app.urlTemplate ?? "",
+    extensions: app.extensions.join(", ") || ".3mf",
+    enabled: app.enabled,
+  };
+}
+
+// The live verdict under a URL field: the pure check the server runs again on save.
+function TemplateHint({
+  check,
+  savesBack,
+  readOnly,
+}: {
+  check: TemplateCheck | null;
+  savesBack: string;
+  readOnly: string;
+}) {
+  if (!check) return null;
+  if (!check.ok) return <p className="text-xs text-destructive">{check.error}</p>;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Opens on <code>{check.origin}</code>. {check.savesBack ? savesBack : readOnly}
+    </p>
+  );
+}
 
 // Add and edit share this form. It owns its field state; the parent remounts it (via `key`) to load a preset or reset after saving.
 function AppForm({
@@ -66,9 +110,9 @@ function AppForm({
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<AppInput>) => setValues((v) => ({ ...v, ...patch }));
 
-  // The same pure checks the server runs, so an admin sees what the template will do before saving.
-  const template = values.urlTemplate.trim() ? checkUrlTemplate(values.urlTemplate) : null;
-  const extensions = values.extensions.trim() ? parseExtensionList(values.extensions) : null;
+  const start = values.startUrl.trim() ? checkStartTemplate(values.startUrl) : null;
+  const open = values.openUrl.trim() ? checkOpenTemplate(values.openUrl) : null;
+  const extensions = open && values.extensions.trim() ? parseExtensionList(values.extensions) : null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -89,28 +133,62 @@ function AppForm({
           maxLength={60}
           required
         />
-        <p className="text-xs text-muted-foreground">Shown as “Open in {values.name.trim() || "…"}”.</p>
       </div>
 
       <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-url`}>URL</Label>
+        <Label htmlFor={`${id}-description`}>Description</Label>
+        <Textarea
+          id={`${id}-description`}
+          value={values.description}
+          onChange={(e) => set({ description: e.target.value })}
+          placeholder="What it does, and how its results get into the catalog"
+          maxLength={MAX_DESCRIPTION_LENGTH}
+          rows={2}
+        />
+        <p className="text-xs text-muted-foreground">Shown on the Apps page.</p>
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${id}-start`}>Start URL</Label>
         <Input
-          id={`${id}-url`}
-          value={values.urlTemplate}
-          onChange={(e) => set({ urlTemplate: e.target.value })}
+          id={`${id}-start`}
+          value={values.startUrl}
+          onChange={(e) => set({ startUrl: e.target.value })}
+          placeholder="https://tool.example.com/#save={returnUrl}"
+          className="font-mono text-xs"
+        />
+        {start ? (
+          <TemplateHint
+            check={start}
+            savesBack="Its first save creates a new model; later saves are versions of it."
+            readOnly="A plain link: members add what they make with New model."
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Behind the Open button on the Apps page. Leave empty if the app only works on a file.
+          </p>
+        )}
+      </div>
+
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${id}-open`}>Open-a-file URL</Label>
+        <Input
+          id={`${id}-open`}
+          value={values.openUrl}
+          onChange={(e) => set({ openUrl: e.target.value })}
           placeholder="https://tool.example.com/?open={fileUrl}"
           className="font-mono text-xs"
-          required
         />
-        {template && !template.ok && (
-          <p className="text-xs text-destructive">{template.error}</p>
-        )}
-        {template?.ok && (
+        {open ? (
+          <TemplateHint
+            check={open}
+            savesBack="Can save files onto the model the file belongs to."
+            readOnly="Results come back as ordinary uploads."
+          />
+        ) : (
           <p className="text-xs text-muted-foreground">
-            Opens on <code>{template.origin}</code>.{" "}
-            {template.savesBack
-              ? "Can save files back onto the model."
-              : "Read-only: results come back as ordinary uploads."}
+            Behind “Open in {values.name.trim() || "…"}” on matching model files. Leave empty if the
+            app doesn&apos;t take a file.
           </p>
         )}
         <details className="text-xs text-muted-foreground">
@@ -125,27 +203,33 @@ function AppForm({
               </div>
             ))}
           </dl>
-          <p className="mt-2">Values are URL-encoded and may only go in the path, query or fragment.</p>
+          <p className="mt-2">
+            The start URL can only use <code>{"{returnUrl}"}</code>: there is no file yet. Values
+            are URL-encoded and may only go in the path, query or fragment; both URLs must be on the
+            same site.
+          </p>
         </details>
       </div>
 
-      <div className="grid gap-1.5">
-        <Label htmlFor={`${id}-extensions`}>Opens</Label>
-        <Input
-          id={`${id}-extensions`}
-          value={values.extensions}
-          onChange={(e) => set({ extensions: e.target.value })}
-          placeholder=".3mf, .step"
-          required
-        />
-        {extensions && !extensions.ok ? (
-          <p className="text-xs text-destructive">{extensions.error}</p>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            File types that offer this app, from {MODEL_EXTENSIONS.join(", ")}.
-          </p>
-        )}
-      </div>
+      {open && (
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-extensions`}>Opens</Label>
+          <Input
+            id={`${id}-extensions`}
+            value={values.extensions}
+            onChange={(e) => set({ extensions: e.target.value })}
+            placeholder=".3mf, .step"
+            required
+          />
+          {extensions && !extensions.ok ? (
+            <p className="text-xs text-destructive">{extensions.error}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              File types that offer this app, from {MODEL_EXTENSIONS.join(", ")}.
+            </p>
+          )}
+        </div>
+      )}
 
       <label className="flex items-center gap-2 text-sm">
         <input
@@ -185,12 +269,7 @@ function AppRow({ app }: { app: AppView }) {
 
   async function handleToggle() {
     setBusy(true);
-    const res = await updateApp(app.id, {
-      name: app.name,
-      urlTemplate: app.urlTemplate,
-      extensions: app.extensions.join(", "),
-      enabled: !app.enabled,
-    });
+    const res = await updateApp(app.id, { ...toInput(app), enabled: !app.enabled });
     setBusy(false);
     if (res.error) return void toast.error(res.error);
     router.refresh();
@@ -213,18 +292,32 @@ function AppRow({ app }: { app: AppView }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm font-medium">{app.name}</span>
             {!app.enabled && <Badge variant="outline">Disabled</Badge>}
-            {app.savesBack && <Badge variant="secondary">Saves back</Badge>}
+            {(app.startSavesBack || app.openSavesBack) && (
+              <Badge variant="secondary">Saves back</Badge>
+            )}
           </div>
-          <div className="flex flex-wrap gap-1">
-            {app.extensions.map((ext) => (
-              <Badge key={ext} variant="outline" className="font-mono text-[11px]">
-                {ext}
-              </Badge>
-            ))}
-          </div>
-          <code className="truncate text-xs text-muted-foreground" title={app.urlTemplate}>
-            {app.urlTemplate}
-          </code>
+          {app.description && (
+            <p className="text-xs text-muted-foreground">{app.description}</p>
+          )}
+          {app.startUrlTemplate && (
+            <code className="truncate text-xs text-muted-foreground" title={app.startUrlTemplate}>
+              Start: {app.startUrlTemplate}
+            </code>
+          )}
+          {app.urlTemplate && (
+            <>
+              <code className="truncate text-xs text-muted-foreground" title={app.urlTemplate}>
+                Open: {app.urlTemplate}
+              </code>
+              <div className="flex flex-wrap gap-1">
+                {app.extensions.map((ext) => (
+                  <Badge key={ext} variant="outline" className="font-mono text-[11px]">
+                    {ext}
+                  </Badge>
+                ))}
+              </div>
+            </>
+          )}
         </div>
         <div className="flex shrink-0 gap-2">
           <Button variant="outline" size="sm" disabled={busy} onClick={handleToggle}>
@@ -237,25 +330,15 @@ function AppRow({ app }: { app: AppView }) {
                 Edit
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="max-h-[90svh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>Edit {app.name}</DialogTitle>
                 <DialogDescription>
-                  Changes apply to the next link a member opens. Removing{" "}
-                  <code>{"{returnUrl}"}</code> or disabling the app also stops
-                  saves from links already handed out.
+                  Changes apply to the next launch. Removing <code>{"{returnUrl}"}</code> from a URL,
+                  or disabling the app, also stops saves from launches already handed out.
                 </DialogDescription>
               </DialogHeader>
-              <AppForm
-                initial={{
-                  name: app.name,
-                  urlTemplate: app.urlTemplate,
-                  extensions: app.extensions.join(", "),
-                  enabled: app.enabled,
-                }}
-                submitLabel="Save"
-                onSubmit={handleUpdate}
-              />
+              <AppForm initial={toInput(app)} submitLabel="Save" onSubmit={handleUpdate} />
             </DialogContent>
           </Dialog>
           <AlertDialog>
@@ -269,9 +352,9 @@ function AppRow({ app }: { app: AppView }) {
               <AlertDialogHeader>
                 <AlertDialogTitle>Remove {app.name}?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Members lose the “Open in {app.name}” entry, and the app can no
-                  longer fetch files or save to models, even from tabs that are
-                  open right now. Files it already saved stay on their models.
+                  It disappears from the Apps page and the file menus, and it can no longer fetch
+                  files or save to the catalog, even from tabs that are open right now. Models and
+                  files it already saved stay.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -333,14 +416,7 @@ export function AppsSettings({ apps }: { apps: AppView[] }) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() =>
-                    reset({
-                      name: preset.name,
-                      urlTemplate: preset.urlTemplate,
-                      extensions: preset.extensions.join(", "),
-                      enabled: true,
-                    })
-                  }
+                  onClick={() => reset({ ...EMPTY, ...preset, extensions: preset.extensions || ".3mf" })}
                 >
                   {preset.name}
                 </Button>

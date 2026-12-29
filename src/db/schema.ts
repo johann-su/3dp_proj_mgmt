@@ -702,22 +702,40 @@ export const importJobs = pgTable("import_jobs", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-// --- Apps (open with / save back) ---
+// --- Apps (start, open with, save back) ---
 //
-// External web tools an admin registered under Settings → Apps. Members get "Open in <name>" on matching model files, and the app receives the file through a short-lived tokened URL. When the template hands out {returnUrl}, the app can also save files back onto the model. The template's rules and placeholders are in src/lib/apps/template.ts. See docs/architecture/apps.md.
+// External web tools an admin registered under Settings → Apps. An app has a start URL (the Apps page's Open button), an open URL ("Open in <name>" on matching model files), or both. With {returnUrl} in a URL, the app can save files back: as a new model, or onto the model it was opened from. The template rules and placeholders are in src/lib/apps/template.ts. See docs/architecture/apps.md.
 export const apps = pgTable("apps", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  urlTemplate: text("url_template").notNull(),
-  // The template's web origin, derived on save (checkUrlTemplate) and never edited on its own. The tokened file route and the save-back route grant CORS to exactly the origins of enabled apps.
+  // Shown on the Apps page.
+  description: text("description").notNull().default(""),
+  // Behind the Apps page's Open button. No file is involved, so its only placeholder is {returnUrl}.
+  startUrlTemplate: text("start_url_template"),
+  // Behind "Open in <name>" on a model file; contains {fileUrl}.
+  urlTemplate: text("url_template"),
+  // The templates' shared web origin, derived on save (checkAppConfig) and never edited on its own. The tokened file route and the save-back route grant CORS to exactly the origins of enabled apps.
   origin: text("origin").notNull(),
-  // Lowercase model-file extensions with their dot (".3mf"): which files offer this app.
-  extensions: text("extensions").array().notNull(),
-  // Disabling hides the app from the menus and immediately voids the save-back grants it holds (the return route re-checks on every request).
+  // Lowercase model-file extensions with their dot (".3mf"): which files offer this app. Empty when there is no open URL.
+  extensions: text("extensions").array().notNull().default([]),
+  // Disabling hides the app and immediately voids the save-back grants it holds (the return route re-checks on every request).
   enabled: boolean("enabled").notNull().default(true),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// One row per launch that created a model through mode=new: what makes "a launch creates at most one model" hold across retries (see src/lib/apps/save-plan.ts). The id is the launch id inside the save-back grant, so nothing else needs to be stored about launches that never create a model. model_id is null only while the creation is in progress (the row is claimed first); a claim older than a few minutes with no model is taken over, so a crash mid-save can't wedge the launch.
+export const appLaunches = pgTable("app_launches", {
+  id: uuid("id").primaryKey(),
+  appId: uuid("app_id").references(() => apps.id, { onDelete: "set null" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  modelId: uuid("model_id").references(() => models.id, { onDelete: "cascade" }),
+  // The model file this launch saved last, which a replace through a grant without a model (the original returnUrl from the Apps page) swaps out.
+  fileId: uuid("file_id").references(() => modelFiles.id, { onDelete: "set null" }),
+  claimedAt: timestamp("claimed_at").notNull().defaultNow(),
 });
 
 // --- Relations ---

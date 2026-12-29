@@ -17,10 +17,13 @@ type SessionUser = { name: string; email: string };
 export function AppShell({
   user,
   bambuReminder = null,
+  showApps = false,
   children,
 }: {
   user: SessionUser | null;
   bambuReminder?: BambuReminder | null;
+  // Whether any app is enabled (Settings → Apps), which is what puts Apps in the sidebar.
+  showApps?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -44,7 +47,7 @@ export function AppShell({
 
   return (
     <SidebarProvider>
-      <AppSidebar user={user} />
+      <AppSidebar user={user} showApps={showApps} />
       <SidebarInset>
         <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">
           <SidebarTrigger />

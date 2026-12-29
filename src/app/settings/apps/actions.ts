@@ -7,17 +7,12 @@ import { apps } from "@/db/schema";
 import { getSession } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import { isAdmin } from "@/lib/roles";
-import { checkUrlTemplate, parseExtensionList } from "@/lib/apps/template";
+import { checkAppConfig, type AppConfigInput } from "@/lib/apps/template";
 
-// Settings → Apps. Admin-only, because registering an app sends it the catalog's files and, with {returnUrl}, lets it write to models. The operator is the reviewer here, the role Printables' staff play for their directory. See docs/architecture/apps.md.
+// Settings → Apps. Admin-only, because registering an app sends it the catalog's files and, with {returnUrl}, lets it create and write to models. The operator is the reviewer here, the role Printables' staff play for their directory. See docs/architecture/apps.md.
 
-export type AppInput = {
-  name: string;
-  urlTemplate: string;
-  // Free-form, as typed (".3mf, step"); parsed by parseExtensionList.
-  extensions: string;
-  enabled: boolean;
-};
+// The settings form's fields, as typed; checkAppConfig parses and validates them (the same check the form runs live).
+export type AppInput = AppConfigInput & { enabled: boolean };
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,22 +25,9 @@ async function requireAdmin(): Promise<{ userId: string } | { error: string }> {
 }
 
 function validate(input: AppInput) {
-  const name = input.name.trim();
-  if (!name) return { error: "Give the app a name" } as const;
-  if (name.length > 60) return { error: "Keep the name under 60 characters" } as const;
-  const template = checkUrlTemplate(input.urlTemplate);
-  if (!template.ok) return { error: template.error } as const;
-  const extensions = parseExtensionList(input.extensions);
-  if (!extensions.ok) return { error: extensions.error } as const;
-  return {
-    values: {
-      name,
-      urlTemplate: template.template,
-      origin: template.origin,
-      extensions: extensions.extensions,
-      enabled: input.enabled,
-    },
-  } as const;
+  const checked = checkAppConfig(input);
+  if (!checked.ok) return { error: checked.error } as const;
+  return { values: { ...checked.config, enabled: input.enabled === true } } as const;
 }
 
 export async function createApp(input: AppInput): Promise<{ error?: string }> {
@@ -63,6 +45,7 @@ export async function createApp(input: AppInput): Promise<{ error?: string }> {
     "App registered",
   );
   revalidatePath("/settings/apps");
+  revalidatePath("/apps");
   return {};
 }
 
@@ -84,10 +67,11 @@ export async function updateApp(id: string, input: AppInput): Promise<{ error?: 
     "App updated",
   );
   revalidatePath("/settings/apps");
+  revalidatePath("/apps");
   return {};
 }
 
-// Deleting, like disabling, voids every save-back grant the app holds: the return route looks the app up on each request.
+// Deleting, like disabling, voids every save-back grant the app holds: the return route looks the app up on each request. Models it created stay; their launch records lose the app reference.
 export async function deleteApp(id: string): Promise<{ error?: string }> {
   const admin = await requireAdmin();
   if ("error" in admin) return admin;
@@ -97,5 +81,6 @@ export async function deleteApp(id: string): Promise<{ error?: string }> {
   if (deleted.length === 0) return { error: "App not found" };
   logger.info({ appId: id, userId: admin.userId }, "App removed");
   revalidatePath("/settings/apps");
+  revalidatePath("/apps");
   return {};
 }
