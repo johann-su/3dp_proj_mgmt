@@ -1,4 +1,7 @@
 import { redirect } from "next/navigation";
+import { count, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { user } from "@/db/schema";
 import { getSession, signInRedirect } from "@/lib/auth";
 import { listEnabledApps } from "@/lib/apps/registry";
 import { launchSavesBack } from "@/lib/apps/template";
@@ -13,6 +16,12 @@ export default async function AppsPage() {
   if (!session) redirect(await signInRedirect());
 
   const rows = await listEnabledApps();
+  const viewerIsAdmin = isAdmin(session.user.role);
+  // The empty page tells a member who can add apps. On an instance with no admin at all, nobody can, and the fix is the bootstrap variable (see ensureInitialAdmin).
+  const noAdmin =
+    rows.length === 0 && !viewerIsAdmin
+      ? ((await db.select({ n: count() }).from(user).where(eq(user.role, "admin")))[0]?.n ?? 0) === 0
+      : false;
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -21,7 +30,8 @@ export default async function AppsPage() {
         Web tools that work with this catalog. They run on their own sites and open in a new tab.
       </p>
       <AppsDirectory
-        isAdmin={isAdmin(session.user.role)}
+        viewer={viewerIsAdmin ? "admin" : noAdmin ? "no-admin" : "member"}
+        viewerEmail={session.user.email}
         apps={rows.map((app) => ({
           id: app.id,
           name: app.name,

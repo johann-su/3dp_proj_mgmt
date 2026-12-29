@@ -32,7 +32,7 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 
 ## Registry
 
-The `apps` table holds a name, a description, a **start URL** (`start_url_template`), an **open URL** (`url_template`), the derived `origin`, `extensions` (model extensions, only with an open URL) and `enabled`. It is **admin-only**, because registering an app sends it the catalog's files (paid content) and, with `{returnUrl}`, lets it create and write models. The admin is the reviewer, the role Printables' staff play. There is no env flag: an instance with no apps has no surface, and the sidebar hides Apps.
+The `apps` table holds a name, a description, a **start URL** (`start_url_template`), an **open URL** (`url_template`), the derived `origin`, `extensions` (model extensions, only with an open URL) and `enabled`. It is **admin-only**, because registering an app sends it the catalog's files (paid content) and, with `{returnUrl}`, lets it create and write models. The admin is the reviewer, the role Printables' staff play. There is no env flag: an instance with no apps has no save-back surface, and its Apps page only shows how to add one.
 
 - **`checkAppConfig` is the single source of truth.** It runs in the settings form (live feedback) and the save action. The launch actions and the save-back route re-check the stored template (`checkStartTemplate` / `checkOpenTemplate` / `launchSavesBack`), so a template that a later rule would reject fails closed.
 - **The two URLs differ in placeholders.** A start URL has no file or model, so `{returnUrl}` is its only placeholder; without it, the app is a plain link. An open URL must take `{fileUrl}`.
@@ -47,7 +47,7 @@ The `apps` table holds a name, a description, a **start URL** (`start_url_templa
 - A start URL **without** `{returnUrl}` is a plain `target=_blank` link, rendered into the page because it carries no secret. After the click, the card points to New model for adding what the member exported.
 - A start URL **with** `{returnUrl}` is minted on click by `appStartUrl`: the tab opens synchronously (popup blocker), the opener is cut, then it is pointed at the app. The grant names no model.
 
-The sidebar's **Apps** item (Browse, after Search) shows only for signed-in members and only while an app is enabled. The root layout computes that flag (`hasEnabledApps`) next to the Bambu reminder, because it already queries per signed-in request.
+The sidebar's **Apps** item (Browse, after Search) shows for every signed-in member, even with no apps, so the feature can be found. The empty page explains what apps are and who can add one, in three versions: an admin gets an "Add an app" button, a member is told to ask an admin, and on an instance with **no admin at all** the page names `INITIAL_ADMIN_EMAIL` with the viewer's email. That last case matters because Settings → Apps is admin-only, so without the hint nobody could find out why it's missing.
 
 ## Open with
 

@@ -117,21 +117,58 @@ function AppCard({ app }: { app: AppCardData }) {
   );
 }
 
-export function AppsDirectory({ apps, isAdmin }: { apps: AppCardData[]; isAdmin: boolean }) {
-  if (apps.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No apps yet.{" "}
-        {isAdmin ? (
+// Who is looking at an empty page decides the hint: an admin can add an app right away, a member has to ask one, and on an instance with no admin yet the operator has to make one first.
+export type AppsViewer = "admin" | "member" | "no-admin";
+
+function EmptyState({ viewer, viewerEmail }: { viewer: AppsViewer; viewerEmail: string }) {
+  return (
+    <Card className="border-dashed">
+      <CardContent className="grid gap-3 py-8 text-sm">
+        <p className="font-medium">No apps yet</p>
+        <p className="text-muted-foreground">
+          Apps are web tools that work with your catalog: an OpenSCAD editor whose saves become
+          models, a scan measurer you can open a file in, a terrain-map generator. Once one is
+          added it appears here, and apps that take a file also show up in that file&apos;s download
+          menu.
+        </p>
+        {viewer === "admin" ? (
           <>
-            Add one under <Link className="underline" href="/settings/apps">Settings → Apps</Link>.
+            <p className="text-muted-foreground">
+              Add the first one under Settings → Apps. ScanRuler and TrailPrint3D are ready-made
+              presets.
+            </p>
+            <div>
+              <Button asChild size="sm">
+                <Link href="/settings/apps">Add an app</Link>
+              </Button>
+            </div>
           </>
+        ) : viewer === "member" ? (
+          <p className="text-muted-foreground">
+            Only admins can add apps. Ask one to add it under Settings → Apps.
+          </p>
         ) : (
-          "An admin can add them under Settings → Apps."
+          <p className="text-muted-foreground">
+            Only admins can add apps, and this instance has no admin yet. Whoever runs it can make
+            you one: set <code className="text-foreground">INITIAL_ADMIN_EMAIL={viewerEmail}</code>{" "}
+            in the environment, restart, and open Settings. Settings → Apps then appears there.
+          </p>
         )}
-      </p>
-    );
-  }
+      </CardContent>
+    </Card>
+  );
+}
+
+export function AppsDirectory({
+  apps,
+  viewer,
+  viewerEmail,
+}: {
+  apps: AppCardData[];
+  viewer: AppsViewer;
+  viewerEmail: string;
+}) {
+  if (apps.length === 0) return <EmptyState viewer={viewer} viewerEmail={viewerEmail} />;
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {apps.map((app) => (

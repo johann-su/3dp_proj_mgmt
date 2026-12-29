@@ -16,7 +16,7 @@ Apps are registered by an **admin** and run wherever they are hosted (a public s
 
 ## Adding an app
 
-Go to **Settings → Apps** (admins only) and fill in:
+Go to **Settings → Apps** (admins only; it isn't in the Settings menu for other accounts). If your instance has no admin yet, set `INITIAL_ADMIN_EMAIL` to your account's email and open Settings again: see [User roles](/roles#bootstrapping-the-first-admin). Then fill in:
 
 - **Name** and **Description**, shown on the Apps page.
 - **Start URL**: behind the **Open** button on the Apps page. Its only placeholder is `{returnUrl}`. Leave it empty if the app only works on a file.
@@ -47,7 +47,7 @@ For example, an editor that does both: start URL `https://editor.example.com/#sa
 
 ## What a member sees
 
-**Apps** appears in the sidebar once an admin has enabled an app. Each card shows what the app does, the file types it opens, and an **Open** button if it can start without a file. An app that saves back starts with a fresh link each time. Its first save creates a model owned by you, which you'll find under **My Models**.
+**Apps** is always in the sidebar. Until an admin adds one, the page explains how. Each card shows what the app does, the file types it opens, and an **Open** button if it can start without a file. An app that saves back starts with a fresh link each time. Its first save creates a model owned by you, which you'll find under **My Models**.
 
 On a model page, each matching file's download menu lists the apps that open it, under **Open in**, next to the slicers. Apps are not offered on [public share pages](/features/sharing).
 

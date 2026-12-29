@@ -1,6 +1,6 @@
 // Reads of the registered apps (the `apps` table, managed under Settings → Apps). The rules about templates and file types live in ./template.ts; this file only queries.
 
-import { and, asc, count, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { apps } from "@/db/schema";
 import type { AppLaunchOption } from "./template";
@@ -20,12 +20,6 @@ export async function listEnabledApps() {
     where: eq(apps.enabled, true),
     orderBy: asc(apps.name),
   });
-}
-
-// Whether the sidebar shows Apps: only when there is something on the page.
-export async function hasEnabledApps(): Promise<boolean> {
-  const [row] = await db.select({ n: count() }).from(apps).where(eq(apps.enabled, true));
-  return (row?.n ?? 0) > 0;
 }
 
 // Origins of the enabled apps: the CORS allowlist for the tokened file route and the save-back route (see ./cors.ts). Queried per request, and only for cross-origin requests (those that carry an Origin header), so disabling or deleting an app takes effect at once.

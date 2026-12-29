@@ -51,8 +51,7 @@ type SessionUser = { name: string; email: string };
 const browseItems = [
   { href: "/", label: "Home", icon: Home, exact: true },
   { href: "/search", label: "Search", icon: Search },
-  // Only when an app is enabled (Settings → Apps); see `showApps`.
-  { href: "/apps", label: "Apps", icon: Blocks, auth: true, apps: true },
+  { href: "/apps", label: "Apps", icon: Blocks, auth: true },
   { href: "/models/mine", label: "My Models", icon: Box, auth: true },
   { href: "/collections/mine", label: "My Collections", icon: FolderOpen, auth: true },
   { href: "/models/liked", label: "Liked", icon: Heart, auth: true },
@@ -64,13 +63,7 @@ const createItems = [
   { href: "/collections/new", label: "New collection", icon: FolderPlus },
 ];
 
-export function AppSidebar({
-  user,
-  showApps = false,
-}: {
-  user: SessionUser | null;
-  showApps?: boolean;
-}) {
+export function AppSidebar({ user }: { user: SessionUser | null }) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -100,7 +93,7 @@ export function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               {browseItems
-                .filter((item) => (!item.auth || user) && (!("apps" in item) || showApps))
+                .filter((item) => !item.auth || user)
                 .map((item) => (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
