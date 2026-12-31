@@ -64,6 +64,12 @@ Only install apps whose publisher you trust.
 
 Wherever it comes from, a manifest has to pass the same checks as the verified ones. It is refused if it doesn't: an unknown format version, a permission its URLs don't use, a URL that needs a permission it doesn't ask for, two URLs on different sites, a required permission this catalog doesn't offer. The error names the problem.
 
+For tools whose authors don't publish a manifest, Print Vault's maintainers keep third-party ones in [3dp-manifests](https://github.com/johann-su/3dp-manifests). It has two so far:
+- **ScanRuler**: measure scans, repair meshes, reverse engineer to STEP. It opens `.3mf`, `.step` and `.stp` files. Paste `https://github.com/johann-su/3dp-manifests/blob/main/scanruler/print-vault-app.json`.
+- **TrailPrint3D**: terrain models from a GPX track or a map area. It starts from the Apps page only. Paste `https://github.com/johann-su/3dp-manifests/blob/main/trailprint3d/print-vault-app.json`.
+
+Neither saves back yet: add what you export, as a file or with **New model**. An exported `.stl` works too: it is [converted to `.3mf`](/features/models#stl-files) when you add it. These manifests point at each app's public site. For a copy you host yourself, add it [manually](#adding-an-app-manually).
+
 ### Reviewing and updating
 
 Before anything is stored, you see:
@@ -103,14 +109,14 @@ For apps without a manifest, use the **Manually** tab:
 
 Both URLs must be on the same site. The form shows what the app will be able to do, which follows from the URLs: an open-a-file URL is `open-files`, `{returnUrl}` in it adds `create-models` and `save-versions`, and `{returnUrl}` in the start URL adds `create-models`.
 
-Any address works, public or on your local network. Two apps by other maintainers that don't publish a manifest yet:
+Any address works, public or on your local network, which is how you add your own copy of an app whose manifest points at its public site. The two [third-party apps](#third-party-apps) above, on their public sites:
 
 | App | Start URL | Open-a-file URL | Opens |
 |---|---|---|---|
-| [ScanRuler](https://github.com/CNCKitchen/scanruler): measure scans, repair meshes, reverse engineer to STEP | `https://scanruler.com/` | `https://scanruler.com/?open={fileUrl}` | `.3mf, .step, .stp` |
-| [TrailPrint3D](https://trailprint3d.com): terrain models from a GPX track or a map area | `https://app.trailprint3d.com/` | (none) | |
+| [ScanRuler](https://github.com/CNCKitchen/scanruler) | `https://scanruler.com/` | `https://scanruler.com/?open={fileUrl}` | `.3mf, .step, .stp` |
+| [TrailPrint3D](https://trailprint3d.com) | `https://app.trailprint3d.com/` | (none) | |
 
-For a copy you host yourself, use its address instead. Neither saves back: add what you export, as a file or with **New model**. An exported `.stl` works too: it is [converted to `.3mf`](/features/models#stl-files) when you add it.
+For your own copy, use its address instead.
 
 ### URL placeholders
 

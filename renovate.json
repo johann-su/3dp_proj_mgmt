@@ -88,6 +88,12 @@
       "matchPackageNames": ["openscad/openscad"],
       "versioning": "regex:^trixie\\.(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})$",
       "automerge": false
+    },
+    {
+      "description": "The docs site pins zod to 4.1.12 through an npm override: later versions break nextra-theme-docs's schema validation and every page fails to prerender (#117, fixed in 0b00330; #173 failed the same way). No updates here, security ones included: zod only runs during the static docs build, against our own MDX. The app's own zod is unaffected and keeps updating. Remove this rule once a Nextra release works with newer zod (last so it wins over the zod automerge)",
+      "matchFileNames": ["nextra/package.json"],
+      "matchPackageNames": ["zod"],
+      "enabled": false
     }
   ]
 }
