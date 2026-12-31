@@ -28,7 +28,7 @@ export function SearchResults({
     initialItems,
     initialCursor,
     (cursor) => loadMoreSearch({ params, cursor }),
-    { restoreKey: `search:${restoreKey}` },
+    { itemKey, restoreKey: `search:${restoreKey}` },
   );
 
   return (
