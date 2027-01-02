@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 export type DirectoryApp = AppCardData & {
-  // Live models made with it, shown as a way to its page (./[id]), where they reopen in it.
+  // Live models it saved to (created or edited), shown as a way to its page (./[id]), where they reopen in it.
   modelCount: number;
   // Whether its address is on a local network, streamed in after the page (see ./app-network.tsx). Null when it has no URL to check.
   network: Promise<AppNetwork | null> | null;
@@ -68,7 +68,7 @@ function AppCard({ app }: { app: DirectoryApp }) {
             {app.modelCount > 0 && (
               <Button asChild size="sm" variant="ghost">
                 <Link href={`/apps/${app.id}`} prefetch={false}>
-                  {app.modelCount} {app.modelCount === 1 ? "model" : "models"} made with it
+                  {app.modelCount} {app.modelCount === 1 ? "model" : "models"} saved from it
                 </Link>
               </Button>
             )}

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { count, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { appLaunches, models, user } from "@/db/schema";
+import { appModels, models, user } from "@/db/schema";
 import { getSession, signInRedirect } from "@/lib/auth";
 import { listEnabledApps } from "@/lib/apps/registry";
 import { appNetwork } from "@/lib/apps/reachability";
@@ -24,14 +24,14 @@ export default async function AppsPage() {
       ? ((await db.select({ n: count() }).from(user).where(eq(user.role, "admin")))[0]?.n ?? 0) === 0
       : false;
 
-  // How many live models each app made: its card links them to its page.
+  // How many live models each app saved to (created or edited): its card links them to its page.
   const made = rows.length
     ? await db
-        .select({ appId: appLaunches.appId, n: count() })
-        .from(appLaunches)
-        .innerJoin(models, eq(models.id, appLaunches.modelId))
+        .select({ appId: appModels.appId, n: count() })
+        .from(appModels)
+        .innerJoin(models, eq(models.id, appModels.modelId))
         .where(isNull(models.deletedAt))
-        .groupBy(appLaunches.appId)
+        .groupBy(appModels.appId)
     : [];
 
   return (

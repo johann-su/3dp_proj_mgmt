@@ -27,7 +27,7 @@ The whole integration is URLs: the app gets `{fileUrl}` to fetch and/or `{return
 | Manifest fetch (candidates, redirects, size cap, digest) | `src/lib/apps/manifest-fetch.ts` | no |
 | CORS matching | `src/lib/apps/cors.ts` | yes |
 | Registry reads | `src/lib/apps/registry.ts` | no |
-| Launch records (one model per launch) | `src/lib/apps/launches.ts` | no |
+| Launch records (one model per launch), the models each app saved to (`recordAppSave`) | `src/lib/apps/launches.ts` | no |
 | Start action (Apps page) | `src/app/apps/actions.ts` | — |
 | File launch action (file menu) | `src/app/models/app-actions.ts` | — |
 | Save-back route | `src/app/api/apps/return/[grant]/route.ts` | — |
@@ -108,7 +108,9 @@ A manifest's optional `docs` and `deploy` links are resolved like its URLs (rela
 
 `/apps` (members only) lists every enabled app as a card: its icon (the stored data URL, see Icons), the description, the file types it opens, and an **Open** button when it has a start URL. What it may do is left to its page, since it is mostly the admin's concern.
 
-`/apps/[id]` is that app's page for members (enabled apps only): **Open**, the models it made, and a short note on how it works with the catalog. The models come from `app_launches` (one row per model an app created, see Launches), joined to live models, newest first, at most 100. **Open in** on each reopens it through `appLaunchUrl`, the download menu's action, on the file chosen by `fileToReopen`: the one the app saved last (`app_launches.file_id`), else the model's first file the app opens. Models a member only opened in the app aren't listed, because nothing records them. The card shows the count ("3 models made with it") as its link to the page.
+`/apps/[id]` is that app's page for members (enabled apps only): **Open**, the models it saved to, and a short note on how it works with the catalog. The models come from `app_models`: one row per app and model, written by every successful save-back (`recordAppSave`), so a model the app created and one it was opened on and saved back to (a file added or replaced) are both listed. Those it didn't create carry an **Edited** badge. They are joined to live models, most recent save first, at most 100. **Open in** on each reopens it through `appLaunchUrl`, the download menu's action, on the file chosen by `fileToReopen`: the model file the app saved there last (`app_models.file_id`), else the model's first file the app opens. Models a member only opened in the app, without saving, aren't listed, because nothing records them. Saves onto existing models from before migration 0038 weren't recorded either (a version's reason says `app`, not which one), so those models appear with the app's next save to them. The card shows the count ("3 models saved from it") as its link to the page.
+
+`app_models` is separate from `app_launches` on purpose: a launch row with a `model_id` means "this launch created that model", which `planSave` reads to refuse a second `mode=new` and `requiredPermission` reads to pick `create-models` over `save-versions`. Recording edits there would turn a later save onto someone else's model into a `create-models` save. Writing `app_models` happens after the save commits and is best effort: a failure is reported, not answered, because an error would make the app retry a save that already happened.
 
 - A start URL **without** `{returnUrl}` is a plain `target=_blank` link, rendered into the page because it carries no secret. After the click, the card points to New model for adding what the member exported.
 - A start URL **with** `{returnUrl}` is minted on click by `appStartUrl`: the tab opens synchronously (popup blocker), the opener is cut, then it is pointed at the app. The grant names no model.

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { ArrowLeft } from "lucide-react";
 import { db } from "@/db";
-import { appLaunches, apps, modelFiles, models, user } from "@/db/schema";
+import { appModels, apps, modelFiles, models, user } from "@/db/schema";
 import { getSession, signInRedirect } from "@/lib/auth";
 import { fileSrc } from "@/lib/file-token";
 import { GALLERY_KINDS } from "@/lib/file-kind";
@@ -24,7 +24,7 @@ const UUID_RE =
 // The most models listed; the catalog's own listings hold the rest.
 const LIMIT = 100;
 
-// One app's page for members: open it, and get back to what it made. Every model an app created is listed (app_launches records them; trashed ones are left out), each reopening in the app on the file it saved. Members only, like the Apps page; a disabled app is gone here too.
+// One app's page for members: open it, and get back to what it worked on. Every model the app saved to is listed, the ones it created and the ones it was opened on and saved back to (app_models records both; trashed ones are left out), most recent save first, each reopening in the app on the file it saved. Members only, like the Apps page; a disabled app is gone here too.
 export default async function AppPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) redirect(await signInRedirect());
@@ -39,16 +39,17 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
     .select({
       id: models.id,
       title: models.title,
-      createdAt: models.createdAt,
       ownerId: models.userId,
       ownerName: user.name,
-      savedFileId: appLaunches.fileId,
+      created: appModels.created,
+      savedAt: appModels.savedAt,
+      savedFileId: appModels.fileId,
     })
-    .from(appLaunches)
-    .innerJoin(models, eq(models.id, appLaunches.modelId))
+    .from(appModels)
+    .innerJoin(models, eq(models.id, appModels.modelId))
     .innerJoin(user, eq(user.id, models.userId))
-    .where(and(eq(appLaunches.appId, app.id), isNull(models.deletedAt)))
-    .orderBy(desc(models.createdAt))
+    .where(and(eq(appModels.appId, app.id), isNull(models.deletedAt)))
+    .orderBy(desc(appModels.savedAt))
     .limit(LIMIT);
   const files = made.length
     ? await db
@@ -73,7 +74,8 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
       id: m.id,
       title: m.title,
       by: m.ownerId === session.user.id ? null : m.ownerName,
-      createdAt: m.createdAt.toISOString(),
+      edited: !m.created,
+      savedAt: m.savedAt.toISOString(),
       cover: cover ? { src: fileSrc(cover.id), animated: cover.animated, video: cover.kind === "video" } : null,
       reopenFileId: card.opensFiles ? fileToReopen(own, m.savedFileId, app.extensions) : null,
     };
@@ -103,12 +105,13 @@ export default async function AppPage({ params }: { params: Promise<{ id: string
       </header>
 
       <section className="mt-10 grid gap-3">
-        <h2 className="text-lg font-semibold">Made with {app.name}</h2>
+        <h2 className="text-lg font-semibold">Saved from {app.name}</h2>
         {list.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {card.startSavesBack
               ? `Nothing yet. Open ${app.name} and save: your first save creates a model, and it shows up here.`
-              : `Nothing yet. Models ${app.name} creates show up here.`}
+              : `Nothing yet. Models ${app.name} saves to show up here.`}
+            {card.opensFiles && canVersion && " So does a model you open in it from its file and save back to."}
           </p>
         ) : (
           <MadeWithList appId={app.id} appName={app.name} models={list} />

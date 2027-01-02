@@ -4,7 +4,14 @@ import { db } from "@/db";
 import { apps, modelFiles, models, user } from "@/db/schema";
 import { appUrl } from "@/lib/app-url";
 import { appCorsHeaders, RETURN_PREFLIGHT_HEADERS } from "@/lib/apps/cors";
-import { claimLaunch, completeLaunch, noteLaunchSave, readLaunch, releaseLaunch } from "@/lib/apps/launches";
+import {
+  claimLaunch,
+  completeLaunch,
+  noteLaunchSave,
+  readLaunch,
+  recordAppSave,
+  releaseLaunch,
+} from "@/lib/apps/launches";
 import { enabledAppOrigins } from "@/lib/apps/registry";
 import {
   returnGrantKey,
@@ -340,6 +347,14 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (result.code === "forbidden") return refuse(403, "forbidden", result.error);
     return refuse(400, "invalid_request", result.error);
   }
+
+  // Lists the model on the app's page. The save has committed, so a failure here is reported, not answered: an error would make the app retry a save that already happened.
+  await recordAppSave({
+    appId: app.id,
+    modelId: result.modelId,
+    fileId: kind === "model" ? result.fileId : null,
+    created: plan.action === "create",
+  }).catch((err) => reportError("App save-back: recording the model on the app's page failed", err));
 
   const saved = model ?? (await liveModel(result.modelId));
   logger.info(

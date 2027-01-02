@@ -749,6 +749,25 @@ export const appLaunches = pgTable("app_launches", {
   claimedAt: timestamp("claimed_at").notNull().defaultNow(),
 });
 
+// The models an app has saved to, one row per app and model: what its page under /apps lists. Every successful save-back writes it, so a model the app created and one it was opened on and saved back to (a file added or replaced) both show up. Launches only keep the bookkeeping for "one model per launch" (app_launches above), so this is the single record of which app worked on what. Deleting the app or the model removes the row.
+export const appModels = pgTable(
+  "app_models",
+  {
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    modelId: uuid("model_id")
+      .notNull()
+      .references(() => models.id, { onDelete: "cascade" }),
+    // The app created this model (mode=new), rather than saving onto one that already existed.
+    created: boolean("created").notNull().default(false),
+    // The model file the app saved here last, which its page reopens in it (src/lib/apps/reopen.ts). Null when it only added images/PDFs, or the file was replaced or removed since.
+    fileId: uuid("file_id").references(() => modelFiles.id, { onDelete: "set null" }),
+    savedAt: timestamp("saved_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.appId, t.modelId] })],
+);
+
 // --- Relations ---
 
 export const modelsRelations = relations(models, ({ one, many }) => ({
