@@ -1,8 +1,8 @@
-// The app_launches bookkeeping behind "a launch creates at most one model" (the rules are in ./save-plan.ts). Only launches that save with mode=new get a row.
+// The save-back route's bookkeeping. app_launches is what keeps "a launch creates at most one model" (the rules are in ./save-plan.ts): only launches that save with mode=new get a row. app_models records every model an app saved to, created or not, for the app's page under /apps.
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appLaunches } from "@/db/schema";
+import { appLaunches, appModels } from "@/db/schema";
 import type { LaunchRecord } from "./save-plan";
 
 // A claim with no model after this long belongs to a request that died mid-save (crash, timeout); the next mode=new takes it over instead of answering "in progress" until the grant expires.
@@ -58,4 +58,24 @@ export async function noteLaunchSave(launchId: string, modelId: string, fileId: 
     .update(appLaunches)
     .set({ fileId })
     .where(and(eq(appLaunches.id, launchId), eq(appLaunches.modelId, modelId)));
+}
+
+// A save by `appId` onto `modelId` succeeded: the model is now listed on the app's page, newest save first. `fileId` is the model file just saved (null for an image, PDF or video, which leaves the file to reopen as it was); `created` marks the save that created the model, and sticks.
+export async function recordAppSave(save: {
+  appId: string;
+  modelId: string;
+  fileId: string | null;
+  created: boolean;
+}) {
+  await db
+    .insert(appModels)
+    .values(save)
+    .onConflictDoUpdate({
+      target: [appModels.appId, appModels.modelId],
+      set: {
+        savedAt: sql`now()`,
+        ...(save.fileId ? { fileId: save.fileId } : {}),
+        ...(save.created ? { created: true } : {}),
+      },
+    });
 }

@@ -1,11 +1,12 @@
 "use client";
 
-// The models an app made, newest first, each linking to its model page and reopening in the app on the file it saved (chosen server-side, see src/lib/apps/reopen.ts). Reopening mints the same link as the file's download menu (appLaunchUrl), so the app can save versions back when it's allowed to.
+// The models an app saved to (created, or opened on and saved back to), most recent save first, each linking to its model page and reopening in the app on the file it saved (chosen server-side, see src/lib/apps/reopen.ts). Reopening mints the same link as the file's download menu (appLaunchUrl), so the app can save versions back when it's allowed to.
 
 import Link from "next/link";
 import { Box, ExternalLink } from "lucide-react";
 import { appLaunchUrl } from "@/app/models/app-actions";
 import { CoverImage } from "@/components/cover-image";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { openMinted } from "../open-app-button";
@@ -15,7 +16,10 @@ export type MadeModel = {
   title: string;
   // The owner's name, or null for the viewer's own models.
   by: string | null;
-  createdAt: string;
+  // The app saved onto a model that already existed, rather than creating it.
+  edited: boolean;
+  // The app's latest save to it.
+  savedAt: string;
   cover: { src: string; animated: boolean; video: boolean } | null;
   // The file to hand back to the app; null when the app doesn't open files or the model holds none it opens.
   reopenFileId: string | null;
@@ -47,11 +51,19 @@ export function MadeWithList({ appId, appName, models }: { appId: string; appNam
             )}
           </Link>
           <div className="grid min-w-0 flex-1 gap-0.5">
-            <Link href={`/models/${model.id}`} prefetch={false} className="truncate font-medium hover:underline">
-              {model.title}
-            </Link>
+            <div className="flex min-w-0 items-center gap-2">
+              <Link href={`/models/${model.id}`} prefetch={false} className="truncate font-medium hover:underline">
+                {model.title}
+              </Link>
+              {model.edited && (
+                <Badge variant="outline" className="shrink-0 text-[11px] font-normal">
+                  Edited
+                </Badge>
+              )}
+            </div>
             <span className="text-sm text-muted-foreground">
-              {model.by ?? "You"}, {formatDate(new Date(model.createdAt))}
+              Saved {formatDate(new Date(model.savedAt))}
+              {model.by && ` · by ${model.by}`}
             </span>
           </div>
           {model.reopenFileId && (
